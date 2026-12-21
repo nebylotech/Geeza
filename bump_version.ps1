@@ -214,4 +214,4 @@ if ($leftovers) {
 }
 
 Write-Host "Done. $changed file(s) updated to $Version." -ForegroundColor Green
-Write-Host "Next: run build-installer.bat (or dev.bat)."
+Write-Host "Next: commit, push, and push tag v$Version to trigger GitHub Actions release."

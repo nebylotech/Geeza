@@ -28,10 +28,8 @@ npm run tauri dev
 # или через скрипт:
 dev.bat
 
-# Сборка NSIS-установщика
+# Сборка NSIS-установщика (или автоматически через GitHub Actions при пуше тега v*)
 npm run tauri build
-# или через скрипт:
-build-installer.bat
 ```
 
 ## Благодарности и сторонние компоненты (Third-Party & Acknowledgements)
