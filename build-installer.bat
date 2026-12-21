@@ -34,21 +34,25 @@ if exist "src-tauri\target\x86_64-pc-windows-msvc\release\geeza.exe" (
 
 echo [4/4] Checking Windows ARM64 target...
 rustup target list --installed | findstr /i "aarch64-pc-windows-msvc" >nul 2>&1
-if errorlevel 1 (
-    echo   [SKIP] aarch64-pc-windows-msvc target is not installed locally.
-    echo          To build ARM64 locally: rustup target add aarch64-pc-windows-msvc
-    echo          (ARM64 is built automatically in GitHub Actions.)
-) else (
-    echo   Building Windows ARM64 (NSIS installer)...
-    call npm run tauri build -- --target aarch64-pc-windows-msvc --bundles nsis
-    if errorlevel 1 goto :fail
-    for %%f in ("src-tauri\target\aarch64-pc-windows-msvc\release\bundle\nsis\*.exe") do (
-        copy /y "%%f" "%OUT_DIR%\GEEZA_%VERSION%_windows-arm64-setup.exe" >nul
-    )
-    if exist "src-tauri\target\aarch64-pc-windows-msvc\release\geeza.exe" (
-        powershell -NoProfile -Command "Compress-Archive -Path 'src-tauri\target\aarch64-pc-windows-msvc\release\geeza.exe' -DestinationPath '%OUT_DIR%\GEEZA_%VERSION%_windows-arm64-portable.zip' -Force"
-    )
+if errorlevel 1 goto :skip_arm64
+
+echo   Building Windows ARM64 NSIS installer...
+call npm run tauri build -- --target aarch64-pc-windows-msvc --bundles nsis
+if errorlevel 1 goto :fail
+for %%f in ("src-tauri\target\aarch64-pc-windows-msvc\release\bundle\nsis\*.exe") do (
+    copy /y "%%f" "%OUT_DIR%\GEEZA_%VERSION%_windows-arm64-setup.exe" >nul
 )
+if exist "src-tauri\target\aarch64-pc-windows-msvc\release\geeza.exe" (
+    powershell -NoProfile -Command "Compress-Archive -Path 'src-tauri\target\aarch64-pc-windows-msvc\release\geeza.exe' -DestinationPath '%OUT_DIR%\GEEZA_%VERSION%_windows-arm64-portable.zip' -Force"
+)
+goto :done
+
+:skip_arm64
+echo   [SKIP] aarch64-pc-windows-msvc target is not installed locally.
+echo          To build ARM64 locally: rustup target add aarch64-pc-windows-msvc
+echo          ARM64 is built automatically in GitHub Actions.
+
+:done
 
 echo.
 echo Release artifacts ready in:
