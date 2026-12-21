@@ -90,7 +90,18 @@ fn http_client(timeout_secs: u64) -> Result<reqwest::Client, AppMessage> {
 }
 
 fn pick_windows_installer(assets: &[serde_json::Value]) -> Option<(String, String)> {
-    let mut fallback: Option<(String, String)> = None;
+    let preferred_arch = if cfg!(target_arch = "aarch64") {
+        "arm64"
+    } else {
+        "x64"
+    };
+    let opposite_arch = if preferred_arch == "arm64" {
+        "x64"
+    } else {
+        "arm64"
+    };
+    let mut setup_fallback: Option<(String, String)> = None;
+    let mut any_exe: Option<(String, String)> = None;
     for asset in assets {
         let Some(name) = asset["name"].as_str() else {
             continue;
@@ -102,14 +113,18 @@ fn pick_windows_installer(assets: &[serde_json::Value]) -> Option<(String, Strin
         if !lower.ends_with(".exe") {
             continue;
         }
-        if lower.contains("setup") || lower.contains("x64") {
+        let is_setup = lower.contains("setup");
+        if is_setup && lower.contains(preferred_arch) {
             return Some((name.to_string(), url.to_string()));
         }
-        if fallback.is_none() {
-            fallback = Some((name.to_string(), url.to_string()));
+        if is_setup && !lower.contains(opposite_arch) && setup_fallback.is_none() {
+            setup_fallback = Some((name.to_string(), url.to_string()));
+        }
+        if !lower.contains(opposite_arch) && any_exe.is_none() {
+            any_exe = Some((name.to_string(), url.to_string()));
         }
     }
-    fallback
+    setup_fallback.or(any_exe)
 }
 
 #[tauri::command]

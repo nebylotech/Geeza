@@ -282,16 +282,21 @@ html.light ::-webkit-scrollbar-thumb:hover {
 
 html.light .bg-\[\#0b0b0d\],
 html.light .bg-\[\#0e0e10\],
+html.light .bg-\[\#0e0e11\],
 html.light .bg-\[\#0e0e12\],
 html.light .bg-\[\#0E0E10\] {
-  background-color: #f4f4f6 !important;
+  background-color: #f2f2f5 !important;
 }
 
 html.light .bg-\[\#121215\],
+html.light .bg-\[\#141417\],
 html.light .bg-\[\#141418\],
+html.light .bg-\[\#151518\],
 html.light .bg-\[\#16161a\],
 html.light .bg-\[\#17171c\],
-html.light .bg-\[\#1a1a1f\] {
+html.light .bg-\[\#1a1a1f\],
+html.light .bg-\[\#1b1b1f\],
+html.light .bg-\[\#1c1c20\] {
   background-color: #ffffff !important;
 }
 
@@ -306,22 +311,36 @@ html.light .hover\:bg-\[\#404047\]:hover {
 html.light .bg-white\/\[0\.02\],
 html.light .bg-white\/\[0\.025\],
 html.light .bg-white\/\[0\.03\],
-html.light .bg-white\/\[0\.04\] {
-  background-color: rgba(255, 255, 255, 0.85) !important;
+html.light .bg-white\/\[0\.035\],
+html.light .bg-white\/\[0\.04\],
+html.light .bg-white\/\[0\.045\] {
+  background-color: rgba(17, 17, 20, 0.03) !important;
 }
 
 html.light .bg-white\/\[0\.05\],
 html.light .bg-white\/\[0\.06\],
+html.light .bg-white\/\[0\.065\],
 html.light .bg-white\/\[0\.07\],
-html.light .bg-white\/\[0\.08\] {
+html.light .bg-white\/\[0\.08\],
+html.light .bg-white\/\[0\.09\] {
   background-color: rgba(17, 17, 20, 0.055) !important;
 }
 
+html.light .bg-white\/\[0\.1\],
 html.light .bg-white\/\[0\.10\],
+html.light .bg-white\/\[0\.11\],
 html.light .bg-white\/\[0\.12\],
+html.light .bg-white\/\[0\.13\],
 html.light .bg-white\/\[0\.14\],
+html.light .bg-white\/\[0\.2\],
+html.light .bg-white\/30,
 html.light .bg-white\/35 {
-  background-color: rgba(17, 17, 20, 0.11) !important;
+  background-color: rgba(17, 17, 20, 0.09) !important;
+}
+
+html.light .bg-white\/55,
+html.light .bg-white\/80 {
+  background-color: rgba(17, 17, 20, 0.18) !important;
 }
 
 html.light .hover\:bg-white\/\[0\.025\]:hover,
@@ -330,28 +349,33 @@ html.light .hover\:bg-white\/\[0\.05\]:hover,
 html.light .hover\:bg-white\/\[0\.06\]:hover,
 html.light .hover\:bg-white\/\[0\.08\]:hover,
 html.light .hover\:bg-white\/\[0\.14\]:hover {
-  background-color: rgba(17, 17, 20, 0.07) !important;
+  background-color: rgba(17, 17, 20, 0.075) !important;
 }
 
 html.light .bg-black\/20,
 html.light .bg-black\/25,
 html.light .bg-black\/30,
+html.light .bg-black\/35,
 html.light .bg-black\/40,
 html.light .bg-black\/45,
 html.light .bg-black\/50,
 html.light .bg-black\/60 {
-  background-color: rgba(17, 17, 20, 0.06) !important;
+  background-color: rgba(17, 17, 20, 0.055) !important;
 }
 
 html.light .border-white\/\[0\.05\],
 html.light .border-white\/\[0\.06\],
 html.light .border-white\/\[0\.07\],
 html.light .border-white\/\[0\.08\],
+html.light .border-white\/\[0\.09\],
 html.light .border-white\/10,
 html.light .border-white\/\[0\.12\],
 html.light .border-white\/\[0\.14\],
-html.light .border-white\/\[0\.16\] {
-  border-color: rgba(17, 17, 20, 0.11) !important;
+html.light .border-white\/\[0\.16\],
+html.light .border-white\/30,
+html.light .border-white\/35,
+html.light .border-white\/60 {
+  border-color: rgba(17, 17, 20, 0.10) !important;
 }
 
 html.light .divide-white\/\[0\.06\] > :not(:first-child),
@@ -370,21 +394,23 @@ html.light .text-white\/85,
 html.light .text-white\/80,
 html.light .text-white\/75,
 html.light .text-white\/70 {
-  color: rgba(20, 20, 23, 0.82) !important;
+  color: rgba(20, 20, 23, 0.84) !important;
 }
 
 html.light .text-white\/65,
 html.light .text-white\/60,
 html.light .text-white\/55,
 html.light .text-white\/50 {
-  color: rgba(20, 20, 23, 0.62) !important;
+  color: rgba(20, 20, 23, 0.64) !important;
 }
 
 html.light .text-white\/45,
 html.light .text-white\/40,
 html.light .text-white\/35,
 html.light .text-white\/30,
-html.light .text-white\/25 {
+html.light .text-white\/25,
+html.light .text-white\/20,
+html.light .text-white\/15 {
   color: rgba(20, 20, 23, 0.48) !important;
 }
 

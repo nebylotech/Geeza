@@ -2,6 +2,7 @@ import React from "react";
 import { FlaskConical, Sliders } from "lucide-react";
 import type { Dict } from "../i18n";
 import type { ZapretStrategyInfo } from "../types";
+import { CustomSelect } from "./CustomSelect";
 import { modeTheme, type StableMode } from "./modeTheme";
 import { SmoothText } from "./SmoothText";
 
@@ -56,25 +57,20 @@ export const ZapretCard: React.FC<ZapretCardProps> = React.memo(
         </div>
       </div>
 
-      <div className="flex items-center">
-        <select
-          value={selectedStrategy ?? ""}
-          disabled={disabled || strategies.length === 0}
-          onChange={(e) => onSelectStrategy(e.target.value)}
-          className={`flex-1 rounded-full bg-[#1b1b1f] border border-white/[0.06] px-4 py-2.5 text-[14px] text-white/95 focus:outline-none ${modeTheme(mode).focus} transition cursor-pointer`}
-        >
-          {strategies.length === 0 ? (
-            <option value="">{t.zapretDirMissing}</option>
-          ) : (
-            strategies.map((s) => (
-              <option key={s.fileName} value={s.fileName}>
-                {s.displayName}
-                {s.isInstalledService ? ` ${t.serviceTag}` : ""}
-              </option>
-            ))
-          )}
-        </select>
-      </div>
+      <CustomSelect
+        value={selectedStrategy ?? ""}
+        placeholder={t.zapretDirMissing}
+        disabled={disabled || strategies.length === 0}
+        onChange={onSelectStrategy}
+        accentIconClassName={modeTheme(mode).icon}
+        focusClassName={modeTheme(mode).focus}
+        className="w-full bg-[#1b1b1f] border-white/[0.06] px-4 py-2.5 text-[14px] text-white/95"
+        options={strategies.map((s) => ({
+          value: s.fileName,
+          label: s.displayName,
+          badge: s.isInstalledService ? t.serviceTag : undefined,
+        }))}
+      />
     </section>
   )
 );

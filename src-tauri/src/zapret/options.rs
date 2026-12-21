@@ -202,7 +202,7 @@ pub fn read_options(zapret_dir: &str) -> ZapretOptions {
         game_filter_mode = "disabled".to_string();
     }
 
-    let mut youtube_ws_mode = "ws-disorder".to_string();
+    let mut youtube_ws_mode = "disabled".to_string();
     let yt_path = utils_dir.join("youtube_ws.enabled");
     if let Ok(raw) = fs::read_to_string(&yt_path) {
         for line in raw.lines() {

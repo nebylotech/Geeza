@@ -12,6 +12,7 @@ import { type Dict } from "../../i18n";
 import type { ZapretOptions } from "../../types";
 import { modeTheme, type StableMode } from "../modeTheme";
 import { FullPageFrame } from "../FullPageFrame";
+import { CustomSelect } from "../CustomSelect";
 import { SegmentedControl } from "../SegmentedControl";
 
 export const ZapretOptionsSheet: React.FC<{
@@ -236,17 +237,14 @@ export const ZapretOptionsSheet: React.FC<{
             <div className="overflow-hidden">
               <div className="px-4 pb-4 pt-1 space-y-2.5">
                 <div className="flex items-center gap-2 pt-2">
-                  <select
+                  <CustomSelect
                     value={listFile}
-                    onChange={(e) => setListFile(e.target.value)}
-                    className={`flex-1 rounded-full bg-black/45 border border-white/[0.08] px-3.5 py-2 text-[13px] text-white focus:outline-none ${accent.focus}`}
-                  >
-                    {listFiles.map((l) => (
-                      <option key={l.file} value={l.file}>
-                        {l.label}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setListFile}
+                    accentIconClassName={accent.icon}
+                    focusClassName={accent.focus}
+                    className="flex-1 bg-black/45 border-white/[0.08] px-3.5 py-2 text-[13px] text-white min-w-0"
+                    options={listFiles.map((l) => ({ value: l.file, label: l.label }))}
+                  />
                   <button
                     onClick={saveList}
                     className={`flex items-center gap-1.5 px-3.5 py-2 rounded-full ${accent.primary} text-[13px] font-semibold transition cursor-pointer shrink-0`}

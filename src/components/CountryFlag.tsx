@@ -40,6 +40,26 @@ const COUNTRY_KEYWORDS: Array<[RegExp, string]> = [
   [/\b(korea|seoul|коре)/i, "KR"],
   [/\b(india|инди)/i, "IN"],
   [/\b(brazil|бразили)/i, "BR"],
+  [/\b(albania|tirana|албани|тиран)/i, "AL"],
+  [/\b(georgia|tbilisi|грузи|тбилис)/i, "GE"],
+  [/\b(armenia|yerevan|армени|ереван)/i, "AM"],
+  [/\b(azerbaijan|baku|азербайджан|баку)/i, "AZ"],
+  [/\b(belarus|minsk|беларус|белорус|минск)/i, "BY"],
+  [/\b(portugal|lisbon|португали|лиссабон)/i, "PT"],
+  [/\b(greece|athens|греци|афин)/i, "GR"],
+  [/\b(slovakia|bratislava|словаки|братислав)/i, "SK"],
+  [/\b(croatia|zagreb|хорвати|загреб)/i, "HR"],
+  [/\b(slovenia|словени)/i, "SI"],
+  [/\b(luxembourg|люксембург)/i, "LU"],
+  [/\b(iceland|исланди)/i, "IS"],
+  [/\b(cyprus|кипр)/i, "CY"],
+  [/\b(australia|sydney|австрали|сидней)/i, "AU"],
+  [/\b(mexico|мексик)/i, "MX"],
+  [/\b(argentina|аргентин)/i, "AR"],
+  [/\b(china|китай)/i, "CN"],
+  [/\b(thailand|таиланд)/i, "TH"],
+  [/\b(vietnam|вьетнам)/i, "VN"],
+  [/\b(indonesia|индонези)/i, "ID"],
 ];
 
 export function parseCountryFromName(rawName: string): {
@@ -382,6 +402,196 @@ function renderFlagSvg(code: string): React.ReactNode {
           <rect width="32" height="32" fill="#009C3B" />
           <polygon points="16,6 27,16 16,26 5,16" fill="#FFDF00" />
           <circle cx="16" cy="16" r="4.5" fill="#002776" />
+        </>
+      );
+    case "AL":
+      return (
+        <>
+          <rect width="32" height="32" fill="#E41E20" />
+          <path
+            d="M16,9 L14,11 L11,10 L12.5,13 L9,14 L13,16 L11,20 L14.5,18.5 L16,23 L17.5,18.5 L21,20 L19,16 L23,14 L19.5,13 L21,10 L18,11 Z"
+            fill="#111111"
+          />
+        </>
+      );
+    case "AM":
+      return (
+        <>
+          <rect width="32" height="10.7" y="0" fill="#D90012" />
+          <rect width="32" height="10.7" y="10.7" fill="#0033A0" />
+          <rect width="32" height="10.7" y="21.3" fill="#F2A800" />
+        </>
+      );
+    case "AZ":
+      return (
+        <>
+          <rect width="32" height="10.7" y="0" fill="#00B5E2" />
+          <rect width="32" height="10.7" y="10.7" fill="#EF3340" />
+          <rect width="32" height="10.7" y="21.3" fill="#509E2F" />
+          <circle cx="15.5" cy="16" r="3" fill="#FFFFFF" />
+          <circle cx="16.4" cy="16" r="2.4" fill="#EF3340" />
+        </>
+      );
+    case "BY":
+      return (
+        <>
+          <rect width="32" height="21" y="0" fill="#C8313E" />
+          <rect width="32" height="11" y="21" fill="#4AA657" />
+          <rect width="6" height="32" x="0" fill="#FFFFFF" />
+          <rect width="2" height="32" x="2" fill="#C8313E" opacity="0.7" />
+        </>
+      );
+    case "GE":
+      return (
+        <>
+          <rect width="32" height="32" fill="#FFFFFF" />
+          <rect width="5" height="32" x="13.5" fill="#FF0000" />
+          <rect width="32" height="5" y="13.5" fill="#FF0000" />
+          <rect width="2" height="6" x="6" y="4" fill="#FF0000" />
+          <rect width="6" height="2" x="4" y="6" fill="#FF0000" />
+          <rect width="2" height="6" x="24" y="4" fill="#FF0000" />
+          <rect width="6" height="2" x="22" y="6" fill="#FF0000" />
+          <rect width="2" height="6" x="6" y="22" fill="#FF0000" />
+          <rect width="6" height="2" x="4" y="24" fill="#FF0000" />
+          <rect width="2" height="6" x="24" y="22" fill="#FF0000" />
+          <rect width="6" height="2" x="22" y="24" fill="#FF0000" />
+        </>
+      );
+    case "PT":
+      return (
+        <>
+          <rect width="12" height="32" x="0" fill="#006600" />
+          <rect width="20" height="32" x="12" fill="#FF0000" />
+          <circle cx="12" cy="16" r="4.5" fill="#FFCC00" />
+        </>
+      );
+    case "GR":
+      return (
+        <>
+          <rect width="32" height="32" fill="#0D5EAF" />
+          {[3.5, 10.6, 17.7, 24.8].map((y) => (
+            <rect key={y} width="32" height="3.5" y={y} fill="#FFFFFF" />
+          ))}
+          <rect width="15" height="15" x="0" y="0" fill="#0D5EAF" />
+          <rect width="3.5" height="15" x="5.75" y="0" fill="#FFFFFF" />
+          <rect width="15" height="3.5" x="0" y="5.75" fill="#FFFFFF" />
+        </>
+      );
+    case "LU":
+      return (
+        <>
+          <rect width="32" height="10.7" y="0" fill="#ED2939" />
+          <rect width="32" height="10.7" y="10.7" fill="#FFFFFF" />
+          <rect width="32" height="10.7" y="21.3" fill="#00A1DE" />
+        </>
+      );
+    case "IS":
+      return (
+        <>
+          <rect width="32" height="32" fill="#02529C" />
+          <rect width="7" height="32" x="8.5" fill="#FFFFFF" />
+          <rect width="32" height="7" y="12.5" fill="#FFFFFF" />
+          <rect width="3.5" height="32" x="10.25" fill="#DC1E35" />
+          <rect width="32" height="3.5" y="14.25" fill="#DC1E35" />
+        </>
+      );
+    case "HR":
+      return (
+        <>
+          <rect width="32" height="10.7" y="0" fill="#FF0000" />
+          <rect width="32" height="10.7" y="10.7" fill="#FFFFFF" />
+          <rect width="32" height="10.7" y="21.3" fill="#171796" />
+        </>
+      );
+    case "SK":
+      return (
+        <>
+          <rect width="32" height="10.7" y="0" fill="#FFFFFF" />
+          <rect width="32" height="10.7" y="10.7" fill="#0B4EA2" />
+          <rect width="32" height="10.7" y="21.3" fill="#EE1C25" />
+        </>
+      );
+    case "SI":
+      return (
+        <>
+          <rect width="32" height="10.7" y="0" fill="#FFFFFF" />
+          <rect width="32" height="10.7" y="10.7" fill="#005DA4" />
+          <rect width="32" height="10.7" y="21.3" fill="#ED1C24" />
+        </>
+      );
+    case "CY":
+      return (
+        <>
+          <rect width="32" height="32" fill="#FFFFFF" />
+          <ellipse cx="16" cy="15" rx="7.5" ry="4" fill="#D57800" />
+          <path d="M9,22 Q16,25 23,22" fill="none" stroke="#4E5B31" strokeWidth="2" />
+        </>
+      );
+    case "AU":
+      return (
+        <>
+          <rect width="32" height="32" fill="#00008B" />
+          <rect width="14" height="14" x="0" y="0" fill="#012169" />
+          <path d="M0,0 L14,14 M14,0 L0,14" stroke="#FFFFFF" strokeWidth="2.5" />
+          <rect width="3.5" height="14" x="5.25" fill="#FFFFFF" />
+          <rect width="14" height="3.5" y="5.25" fill="#FFFFFF" />
+          <rect width="1.8" height="14" x="6.1" fill="#C8102E" />
+          <rect width="14" height="1.8" y="6.1" fill="#C8102E" />
+          <circle cx="22" cy="10" r="1.5" fill="#FFFFFF" />
+          <circle cx="24" cy="18" r="1.5" fill="#FFFFFF" />
+          <circle cx="19" cy="22" r="1.5" fill="#FFFFFF" />
+        </>
+      );
+    case "CN":
+      return (
+        <>
+          <rect width="32" height="32" fill="#DE2910" />
+          <circle cx="10" cy="11" r="3.5" fill="#FFDE00" />
+          <circle cx="16" cy="7" r="1.1" fill="#FFDE00" />
+          <circle cx="18" cy="10" r="1.1" fill="#FFDE00" />
+          <circle cx="18" cy="13.5" r="1.1" fill="#FFDE00" />
+        </>
+      );
+    case "TH":
+      return (
+        <>
+          <rect width="32" height="5.3" y="0" fill="#A51931" />
+          <rect width="32" height="5.3" y="5.3" fill="#F4F5F8" />
+          <rect width="32" height="10.7" y="10.6" fill="#2D2A4A" />
+          <rect width="32" height="5.3" y="21.3" fill="#F4F5F8" />
+          <rect width="32" height="5.4" y="26.6" fill="#A51931" />
+        </>
+      );
+    case "VN":
+      return (
+        <>
+          <rect width="32" height="32" fill="#DA251D" />
+          <polygon points="16,9 17.9,14.2 23.4,14.2 18.9,17.4 20.6,22.6 16,19.4 11.4,22.6 13.1,17.4 8.6,14.2 14.1,14.2" fill="#FFFF00" />
+        </>
+      );
+    case "ID":
+      return (
+        <>
+          <rect width="32" height="16" y="0" fill="#CE1126" />
+          <rect width="32" height="16" y="16" fill="#FFFFFF" />
+        </>
+      );
+    case "MX":
+      return (
+        <>
+          <rect width="10.7" height="32" x="0" fill="#006847" />
+          <rect width="10.7" height="32" x="10.7" fill="#FFFFFF" />
+          <rect width="10.7" height="32" x="21.3" fill="#CE1126" />
+          <circle cx="16" cy="16" r="2.6" fill="#8C5A2B" />
+        </>
+      );
+    case "AR":
+      return (
+        <>
+          <rect width="32" height="10.7" y="0" fill="#74ACDF" />
+          <rect width="32" height="10.7" y="10.7" fill="#FFFFFF" />
+          <rect width="32" height="10.7" y="21.3" fill="#74ACDF" />
+          <circle cx="16" cy="16" r="3" fill="#F6B40E" />
         </>
       );
     default:

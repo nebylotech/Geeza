@@ -60,7 +60,7 @@ export default function App() {
   const [updateError, setUpdateError] = useState<string | null>(null);
 
   const [hideHosts, setHideHosts] = useState(() => readBoolStorage("geeza_hide_hosts"));
-  const [sortByPing, setSortByPing] = useState(() => readBoolStorage("geeza_sort_ping"));
+  const [sortByPing, setSortByPing] = useState(() => readBoolStorage("geeza_sort_ping", true));
   const [lang, setLang] = useState<Lang>(() => {
     try {
       return localStorage.getItem("geeza_lang") === "en" ? "en" : "ru";
@@ -252,7 +252,8 @@ export default function App() {
   }, []);
 
   const handleSwitchMode = async (mode: AppMode) => {
-    if (busy || !status || status.testRunning) return;
+    if (!status || status.testRunning) return;
+    if (busy && mode !== "off") return;
     setBusy(true);
     setSwitchingTarget(mode);
     try {

@@ -14,7 +14,7 @@ use std::collections::VecDeque;
 use std::fs;
 use std::process::Stdio;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -45,13 +45,23 @@ pub fn sync_app_icons(app: &AppHandle, mode: AppMode) {
     }
 }
 
-async fn wait_for_vpn_ready(child: &mut Child, port: u16, controller: &VpnController, shutting_down: &AtomicBool) -> Result<(), AppMessage> {
+async fn wait_for_vpn_ready(
+    child: &mut Child,
+    port: u16,
+    controller: &VpnController,
+    shutting_down: &AtomicBool,
+    switch_generation: &AtomicU64,
+    expected_gen: u64,
+) -> Result<(), AppMessage> {
     let deadline = Instant::now() + Duration::from_secs(90);
+    let mut probe_deadline: Option<Instant> = None;
     let mut listener_ready = false;
     let mut api_ready = false;
     let mut last_probe = Instant::now() - Duration::from_secs(10);
     loop {
-        if shutting_down.load(Ordering::SeqCst) {
+        if shutting_down.load(Ordering::SeqCst)
+            || switch_generation.load(Ordering::SeqCst) != expected_gen
+        {
             return Err(AppMessage::new("err.vpnOperationBusy"));
         }
         if let Some(exit) = child.try_wait()
@@ -70,24 +80,32 @@ async fn wait_for_vpn_ready(child: &mut Child, port: u16, controller: &VpnContro
         if !api_ready {
             api_ready = controller.ready().await;
         }
-        if listener_ready && api_ready && last_probe.elapsed() >= Duration::from_secs(1) {
-            last_probe = Instant::now();
-            if matches!(
-                timeout(
-                    deadline.saturating_duration_since(Instant::now()).min(Duration::from_secs(10)),
-                    controller.check_outbound(),
-                ).await,
-                Ok(true)
-            ) {
-                let alive = child.try_wait()
-                    .map_err(|e| AppMessage::new("err.singBoxSpawn").detail(e.to_string()))?
-                    .is_none();
-                if alive && matches!(timeout(
-                    Duration::from_millis(250),
-                    tokio::net::TcpStream::connect(("127.0.0.1", port)),
-                ).await, Ok(Ok(_))) {
-                    return Ok(());
+        if listener_ready && api_ready {
+            let pd = *probe_deadline.get_or_insert_with(|| {
+                (Instant::now() + Duration::from_secs(12)).min(deadline)
+            });
+            if last_probe.elapsed() >= Duration::from_secs(1) {
+                last_probe = Instant::now();
+                if matches!(
+                    timeout(
+                        pd.saturating_duration_since(Instant::now()).min(Duration::from_secs(6)),
+                        controller.check_outbound(),
+                    ).await,
+                    Ok(true)
+                ) {
+                    let alive = child.try_wait()
+                        .map_err(|e| AppMessage::new("err.singBoxSpawn").detail(e.to_string()))?
+                        .is_none();
+                    if alive && matches!(timeout(
+                        Duration::from_millis(250),
+                        tokio::net::TcpStream::connect(("127.0.0.1", port)),
+                    ).await, Ok(Ok(_))) {
+                        return Ok(());
+                    }
                 }
+            }
+            if Instant::now() >= pd {
+                return Err(AppMessage::new("err.vpnHealthCheck"));
             }
         }
         if Instant::now() >= deadline {
@@ -147,6 +165,7 @@ pub struct AppState {
     proxy_lease: Mutex<Option<SystemProxyLease>>,
     active_vpn: Mutex<Option<VpnLaunch>>,
     shutting_down: AtomicBool,
+    switch_generation: AtomicU64,
     pub silent_pause: AtomicBool,
 }
 
@@ -190,6 +209,7 @@ impl AppState {
             proxy_lease: Mutex::new(None),
             active_vpn: Mutex::new(None),
             shutting_down: AtomicBool::new(false),
+            switch_generation: AtomicU64::new(0),
             silent_pause: AtomicBool::new(false),
         }
     }
@@ -433,7 +453,16 @@ impl AppState {
                 }
             });
         }
-        let ready = wait_for_vpn_ready(&mut child, launch.port, &controller, &self.shutting_down).await;
+        let expected_gen = self.switch_generation.load(Ordering::SeqCst);
+        let ready = wait_for_vpn_ready(
+            &mut child,
+            launch.port,
+            &controller,
+            &self.shutting_down,
+            &self.switch_generation,
+            expected_gen,
+        )
+        .await;
         if let Err(error) = ready {
             let _ = child.kill().await;
             let _ = child.wait().await;
@@ -465,7 +494,11 @@ impl AppState {
         app: &AppHandle,
         target: AppMode,
     ) -> Result<RuntimeStatus, AppMessage> {
+        let my_gen = self.switch_generation.fetch_add(1, Ordering::SeqCst) + 1;
         let _guard = self.switch_lock.lock().await;
+        if self.switch_generation.load(Ordering::SeqCst) != my_gen {
+            return Ok(self.snapshot_status());
+        }
         self.switch_mode_locked(app, target).await
     }
 

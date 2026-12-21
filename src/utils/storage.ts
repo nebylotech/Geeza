@@ -1,8 +1,10 @@
-export function readBoolStorage(key: string): boolean {
+export function readBoolStorage(key: string, defaultValue = false): boolean {
   try {
-    return localStorage.getItem(key) === "1";
+    const val = localStorage.getItem(key);
+    if (val === null) return defaultValue;
+    return val === "1";
   } catch {
-    return false;
+    return defaultValue;
   }
 }
 

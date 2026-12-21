@@ -206,6 +206,20 @@ pub struct RoutingRules {
     pub dns: Vec<Value>,
 }
 
+const YANDEX_DOMAINS: &[&str] = &[
+    "yandex.ru",
+    "yandex.net",
+    "yandex.com",
+    "yandex.by",
+    "yandex.kz",
+    "ya.ru",
+    "yastatic.net",
+    "yastat.net",
+    "yandexcloud.net",
+    "yandex-bank.net",
+    "kinopoisk.ru",
+];
+
 pub fn build(settings: &RoutingSettings) -> RoutingRules {
     let mut result = RoutingRules {
         sets: Vec::new(),
@@ -215,6 +229,17 @@ pub fn build(settings: &RoutingSettings) -> RoutingRules {
     if !settings.enabled {
         return result;
     }
+
+    result.route.push(json!({
+        "domain_suffix": YANDEX_DOMAINS,
+        "action": "route",
+        "outbound": "direct"
+    }));
+    result.dns.push(json!({
+        "domain_suffix": YANDEX_DOMAINS,
+        "action": "route",
+        "server": "local"
+    }));
 
     for kind in [Geosite, Geoip] {
         let group = RULES.iter().filter(|rule| rule.kind == kind);

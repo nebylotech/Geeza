@@ -88,8 +88,11 @@ export const ModeSwitcher: React.FC<ModeSwitcherProps> = ({
 
       <SegmentedControl<StableMode>
         value={visualMode}
-        onChange={(m) => onSwitchMode(m)}
-        disabled={isSwitching || status.testRunning}
+        onChange={(m) => {
+          if (isSwitching && m !== "off") return;
+          onSwitchMode(m);
+        }}
+        disabled={status.testRunning}
         containerClassName="rounded-full bg-[#151518] border border-white/[0.06]"
         paddingClassName="p-1.5"
         thumbClassName={sliderThemeClass}
