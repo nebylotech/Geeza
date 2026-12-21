@@ -289,7 +289,7 @@ export const SettingsView: React.FC<{
 
         <div className="flex items-center justify-between gap-2 px-1 pb-2 text-[12px] text-white/30">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="font-mono">GEEZA v0.1.0-alpha</span>
+            <span className="font-mono">GEEZA v0.1.1-alpha</span>
             <button
               type="button"
               onClick={() => void handleCheckUpdate()}

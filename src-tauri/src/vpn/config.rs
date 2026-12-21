@@ -412,7 +412,8 @@ pub fn generate_sing_box_config(
     let mut config = json!({
         "log": {
             "level": "info",
-            "timestamp": true
+            "timestamp": true,
+            "disable_color": true
         },
         "dns": {
             "servers": [

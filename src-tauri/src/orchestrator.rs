@@ -53,11 +53,9 @@ async fn wait_for_vpn_ready(
     switch_generation: &AtomicU64,
     expected_gen: u64,
 ) -> Result<(), AppMessage> {
-    let deadline = Instant::now() + Duration::from_secs(90);
-    let mut probe_deadline: Option<Instant> = None;
+    let deadline = Instant::now() + Duration::from_secs(30);
     let mut listener_ready = false;
     let mut api_ready = false;
-    let mut last_probe = Instant::now() - Duration::from_secs(10);
     loop {
         if shutting_down.load(Ordering::SeqCst)
             || switch_generation.load(Ordering::SeqCst) != expected_gen
@@ -81,38 +79,12 @@ async fn wait_for_vpn_ready(
             api_ready = controller.ready().await;
         }
         if listener_ready && api_ready {
-            let pd = *probe_deadline.get_or_insert_with(|| {
-                (Instant::now() + Duration::from_secs(12)).min(deadline)
-            });
-            if last_probe.elapsed() >= Duration::from_secs(1) {
-                last_probe = Instant::now();
-                if matches!(
-                    timeout(
-                        pd.saturating_duration_since(Instant::now()).min(Duration::from_secs(6)),
-                        controller.check_outbound(),
-                    ).await,
-                    Ok(true)
-                ) {
-                    let alive = child.try_wait()
-                        .map_err(|e| AppMessage::new("err.singBoxSpawn").detail(e.to_string()))?
-                        .is_none();
-                    if alive && matches!(timeout(
-                        Duration::from_millis(250),
-                        tokio::net::TcpStream::connect(("127.0.0.1", port)),
-                    ).await, Ok(Ok(_))) {
-                        return Ok(());
-                    }
-                }
-            }
-            if Instant::now() >= pd {
-                return Err(AppMessage::new("err.vpnHealthCheck"));
-            }
+            return Ok(());
         }
         if Instant::now() >= deadline {
-            let code = if listener_ready { "err.vpnHealthCheck" } else { "err.vpnStartupTimeout" };
-            return Err(AppMessage::new(code));
+            return Err(AppMessage::new("err.vpnStartupTimeout"));
         }
-        sleep(Duration::from_millis(200)).await;
+        sleep(Duration::from_millis(150)).await;
     }
 }
 

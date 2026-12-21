@@ -11,6 +11,13 @@ const MODE_RGB: Record<Exclude<AppMode, "switching">, [number, number, number]> 
   vpn: [10, 132, 255],
 };
 
+function getModeRgb(mode: Exclude<AppMode, "switching">): [number, number, number] {
+  if (mode === "off" && typeof document !== "undefined" && document.documentElement.classList.contains("light")) {
+    return [20, 20, 23];
+  }
+  return MODE_RGB[mode];
+}
+
 interface GeezaLogoProps {
   mode: AppMode;
   height?: number;
@@ -23,7 +30,7 @@ export const GeezaLogo: React.FC<GeezaLogoProps> = React.memo(({ mode, height = 
   const maskRef = useRef<{ width: number; height: number; alpha: Uint8ClampedArray } | null>(null);
 
   const initialRgb: [number, number, number] =
-    mode === "switching" ? MODE_RGB.off : MODE_RGB[mode];
+    mode === "switching" ? getModeRgb("off") : getModeRgb(mode);
   const currentRgbRef = useRef<[number, number, number]>([...initialRgb]);
   const targetRgbRef = useRef<[number, number, number]>([...initialRgb]);
   const rafRef = useRef<number | null>(null);
@@ -120,44 +127,57 @@ export const GeezaLogo: React.FC<GeezaLogoProps> = React.memo(({ mode, height = 
   }, []);
 
   useEffect(() => {
-    if (mode === "switching") return;
-
-    const nextTarget = MODE_RGB[mode];
-    const [tr, tg, tb] = targetRgbRef.current;
-    if (tr === nextTarget[0] && tg === nextTarget[1] && tb === nextTarget[2]) {
-      return;
-    }
-
-    targetRgbRef.current = [...nextTarget];
-    const fromRgb: [number, number, number] = [...currentRgbRef.current];
-    const started = performance.now();
-
-    if (rafRef.current !== null) {
-      cancelAnimationFrame(rafRef.current);
-    }
-
-    const step = (now: number) => {
-      const rawT = Math.min(1, (now - started) / TRANSITION_MS);
-
-      const t = 1 - Math.pow(1 - rawT, 4);
-      const interpolated: [number, number, number] = [
-        Math.round(fromRgb[0] + (nextTarget[0] - fromRgb[0]) * t),
-        Math.round(fromRgb[1] + (nextTarget[1] - fromRgb[1]) * t),
-        Math.round(fromRgb[2] + (nextTarget[2] - fromRgb[2]) * t),
-      ];
-      currentRgbRef.current = interpolated;
-      paintWithRgb(interpolated);
-
-      if (rawT < 1) {
-        rafRef.current = requestAnimationFrame(step);
-      } else {
-        rafRef.current = null;
+    const animateTo = (nextTarget: [number, number, number]) => {
+      const [tr, tg, tb] = targetRgbRef.current;
+      if (tr === nextTarget[0] && tg === nextTarget[1] && tb === nextTarget[2]) {
+        return;
       }
+
+      targetRgbRef.current = [...nextTarget];
+      const fromRgb: [number, number, number] = [...currentRgbRef.current];
+      const started = performance.now();
+
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+      }
+
+      const step = (now: number) => {
+        const rawT = Math.min(1, (now - started) / TRANSITION_MS);
+
+        const t = 1 - Math.pow(1 - rawT, 4);
+        const interpolated: [number, number, number] = [
+          Math.round(fromRgb[0] + (nextTarget[0] - fromRgb[0]) * t),
+          Math.round(fromRgb[1] + (nextTarget[1] - fromRgb[1]) * t),
+          Math.round(fromRgb[2] + (nextTarget[2] - fromRgb[2]) * t),
+        ];
+        currentRgbRef.current = interpolated;
+        paintWithRgb(interpolated);
+
+        if (rawT < 1) {
+          rafRef.current = requestAnimationFrame(step);
+        } else {
+          rafRef.current = null;
+        }
+      };
+
+      rafRef.current = requestAnimationFrame(step);
     };
 
-    rafRef.current = requestAnimationFrame(step);
+    const effectiveMode = mode === "switching" ? "off" : mode;
+    if (mode !== "switching") {
+      animateTo(getModeRgb(mode));
+    }
+
+    const themeObserver = new MutationObserver(() => {
+      const next = getModeRgb(effectiveMode);
+      targetRgbRef.current = [...next];
+      currentRgbRef.current = [...next];
+      paintWithRgb(next);
+    });
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
 
     return () => {
+      themeObserver.disconnect();
       if (rafRef.current !== null) {
         cancelAnimationFrame(rafRef.current);
         rafRef.current = null;
