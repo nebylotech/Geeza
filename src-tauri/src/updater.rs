@@ -64,6 +64,34 @@ fn parse_version(raw: &str) -> Option<ParsedVersion> {
     })
 }
 
+fn compare_prerelease(a: &str, b: &str) -> std::cmp::Ordering {
+    let mut pa = a.split('.');
+    let mut pb = b.split('.');
+    loop {
+        match (pa.next(), pb.next()) {
+            (None, None) => return std::cmp::Ordering::Equal,
+            (None, Some(_)) => return std::cmp::Ordering::Less,
+            (Some(_), None) => return std::cmp::Ordering::Greater,
+            (Some(sa), Some(sb)) => {
+                if sa == sb {
+                    continue;
+                }
+                match (sa.parse::<u64>(), sb.parse::<u64>()) {
+                    (Ok(na), Ok(nb)) => return na.cmp(&nb),
+                    (Ok(_), Err(_)) => return std::cmp::Ordering::Less,
+                    (Err(_), Ok(_)) => return std::cmp::Ordering::Greater,
+                    (Err(_), Err(_)) => {
+                        let ord = sa.to_lowercase().cmp(&sb.to_lowercase());
+                        if ord != std::cmp::Ordering::Equal {
+                            return ord;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn is_newer_version(candidate: &str, current: &str) -> bool {
     let (Some(cand), Some(curr)) = (parse_version(candidate), parse_version(current)) else {
         return false;
@@ -77,16 +105,20 @@ fn is_newer_version(candidate: &str, current: &str) -> bool {
         (None, Some(_)) => true,
         (Some(_), None) => false,
         (None, None) => false,
-        (Some(a), Some(b)) => a.to_lowercase() > b.to_lowercase(),
+        (Some(a), Some(b)) => compare_prerelease(&a, &b) == std::cmp::Ordering::Greater,
     }
 }
 
-fn http_client(timeout_secs: u64) -> Result<reqwest::Client, AppMessage> {
-    reqwest::Client::builder()
-        .timeout(Duration::from_secs(timeout_secs))
+fn shared_http_client() -> Result<&'static reqwest::Client, AppMessage> {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    if let Some(client) = CLIENT.get() {
+        return Ok(client);
+    }
+    let client = reqwest::Client::builder()
         .user_agent(format!("GEEZA-Client/{CURRENT_VERSION}"))
         .build()
-        .map_err(|e| AppMessage::new("err.httpClient").detail(e.to_string()))
+        .map_err(|e| AppMessage::new("err.httpClient").detail(e.to_string()))?;
+    Ok(CLIENT.get_or_init(|| client))
 }
 
 fn pick_windows_installer(assets: &[serde_json::Value]) -> Option<(String, String)> {
@@ -127,29 +159,85 @@ fn pick_windows_installer(assets: &[serde_json::Value]) -> Option<(String, Strin
     setup_fallback.or(any_exe)
 }
 
+#[cfg(windows)]
+const TOAST_ICON_PNG: &[u8] = include_bytes!("../icons/128x128.png");
+
+#[cfg(windows)]
+fn ensure_toast_aumid(aumid: &str) -> Option<std::path::PathBuf> {
+    use winreg::enums::HKEY_CURRENT_USER;
+    use winreg::RegKey;
+
+    let icon_path = crate::storage::app_data_dir().join("toast-icon.png");
+    if !icon_path.is_file() {
+        let _ = std::fs::write(&icon_path, TOAST_ICON_PNG);
+    }
+
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let path = format!(r"Software\Classes\AppUserModelId\{aumid}");
+    if let Ok((key, _)) = hkcu.create_subkey(&path) {
+        let _ = key.set_value("DisplayName", &"GEEZA");
+        if icon_path.is_file() {
+            let _ = key.set_value("IconUri", &icon_path.to_string_lossy().as_ref());
+        }
+    }
+
+    icon_path.is_file().then_some(icon_path)
+}
+
 #[tauri::command]
 pub fn show_update_notification(title: String, body: String) -> Result<(), AppMessage> {
     #[cfg(windows)]
     {
-        let title_esc = title.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('\'', "''");
-        let body_esc = body.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('\'', "''");
+        use base64::Engine;
+
+        const AUMID: &str = "com.geeza.client";
+        let icon_path = ensure_toast_aumid(AUMID);
+
+        let xml_escape = |s: &str| {
+            s.replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;")
+                .replace('"', "&quot;")
+                .replace('\'', "&apos;")
+        };
+        let ps_escape = |s: &str| s.replace('\'', "''");
+
+        let title_esc = ps_escape(&xml_escape(&title));
+        let body_esc = ps_escape(&xml_escape(&body));
+        let logo_xml = icon_path
+            .map(|p| {
+                let uri = format!("file:///{}", p.to_string_lossy().replace('\\', "/"));
+                format!(
+                    "<image placement=\"appLogoOverride\" hint-crop=\"circle\" src=\"{}\"/>",
+                    ps_escape(&xml_escape(&uri))
+                )
+            })
+            .unwrap_or_default();
         let script = format!(
             "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null; \
              [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null; \
              $xml = New-Object Windows.Data.Xml.Dom.XmlDocument; \
-             $xml.LoadXml('<toast><visual><binding template=\"ToastGeneric\"><text>{title_esc}</text><text>{body_esc}</text></binding></visual></toast>'); \
+             $xml.LoadXml('<toast><visual><binding template=\"ToastGeneric\">{logo_xml}<text>{title_esc}</text><text>{body_esc}</text></binding></visual></toast>'); \
              $toast = [Windows.UI.Notifications.ToastNotification]::new($xml); \
-             [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('GEEZA').Show($toast)"
+             [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{AUMID}').Show($toast)"
         );
+
+        let utf16_bytes: Vec<u8> = script
+            .encode_utf16()
+            .flat_map(|u| u.to_le_bytes())
+            .collect();
+        let encoded = base64::engine::general_purpose::STANDARD.encode(&utf16_bytes);
+
         let _ = crate::win_sys::hidden_command("powershell.exe")
             .args([
                 "-NoProfile",
+                "-NonInteractive",
                 "-ExecutionPolicy",
                 "Bypass",
                 "-WindowStyle",
                 "Hidden",
-                "-Command",
-                &script,
+                "-EncodedCommand",
+                &encoded,
             ])
             .spawn();
     }
@@ -162,9 +250,10 @@ pub fn show_update_notification(title: String, body: String) -> Result<(), AppMe
 
 #[tauri::command]
 pub async fn check_app_update() -> Result<AppUpdateInfo, AppMessage> {
-    let client = http_client(15)?;
+    let client = shared_http_client()?;
     let resp = client
         .get(GEEZA_RELEASES_API)
+        .timeout(Duration::from_secs(15))
         .header("Accept", "application/vnd.github+json")
         .send()
         .await
@@ -273,9 +362,10 @@ pub async fn download_and_install_update(
         if safe_ver.is_empty() { "latest" } else { &safe_ver }
     ));
 
-    let client = http_client(300)?;
+    let client = shared_http_client()?;
     let mut resp = client
         .get(&download_url)
+        .timeout(Duration::from_secs(300))
         .send()
         .await
         .map_err(|e| AppMessage::new("err.updateDownloadFailed").detail(e.to_string()))?;

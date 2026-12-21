@@ -294,7 +294,7 @@ export const SettingsView: React.FC<{
                   <div className="text-[13.5px] font-semibold text-white/95 truncate">
                     {appUpdate?.updateAvailable && appUpdate.latestVersion
                       ? t.updateAvailableTitle.replace("{version}", `v${appUpdate.latestVersion}`)
-                      : `${t.updateCurrentVersion}: v0.1.2-alpha`}
+                      : `${t.updateCurrentVersion}: v0.1.3-alpha`}
                   </div>
                   <div className="text-[11.5px] text-white/45 truncate">
                     {updateError
@@ -376,19 +376,8 @@ export const SettingsView: React.FC<{
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2 px-1 pb-2 text-[12px] text-white/30">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="font-mono">GEEZA v0.1.2-alpha</span>
-            <button
-              type="button"
-              onClick={() => void handleCheckUpdate()}
-              disabled={checkingUpdate}
-              className="text-white/50 hover:text-white underline-offset-2 hover:underline transition cursor-pointer disabled:opacity-50 whitespace-nowrap"
-            >
-              {checkingUpdate ? t.updateChecking : updateCheckNote ?? t.updateCheck}
-            </button>
-          </div>
-          <span className="shrink-0">{status.isAdmin ? t.adminMode : t.standardMode}</span>
+        <div className="flex items-center justify-center px-1 pb-2 text-[12px] text-white/30">
+          <span className="font-mono">GEEZA v0.1.3-alpha</span>
         </div>
       </div>
     </FullPageFrame>

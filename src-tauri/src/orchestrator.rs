@@ -24,6 +24,24 @@ use tokio::time::{sleep, timeout, Duration, Instant};
 
 const MAX_LOGS: usize = 500;
 
+fn strip_ansi(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' && chars.peek() == Some(&'[') {
+            chars.next();
+            for next in chars.by_ref() {
+                if ('@'..='~').contains(&next) {
+                    break;
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 const ICON_OFF_PNG: &[u8] = include_bytes!("../icons/tray-off.png");
 const ICON_VPN_PNG: &[u8] = include_bytes!("../icons/tray-vpn.png");
 const ICON_ZAPRET_PNG: &[u8] = include_bytes!("../icons/tray-zapret.png");
@@ -137,6 +155,7 @@ pub struct AppState {
     proxy_lease: Mutex<Option<SystemProxyLease>>,
     active_vpn: Mutex<Option<VpnLaunch>>,
     pub kill_switch: Mutex<crate::killswitch::KillSwitch>,
+    pub tg_proxy: AsyncMutex<crate::tg_proxy::TgProxyManager>,
     shutting_down: AtomicBool,
     switch_generation: AtomicU64,
     pub silent_pause: AtomicBool,
@@ -182,6 +201,7 @@ impl AppState {
             proxy_lease: Mutex::new(None),
             active_vpn: Mutex::new(None),
             kill_switch: Mutex::new(crate::killswitch::KillSwitch::new()),
+            tg_proxy: AsyncMutex::new(crate::tg_proxy::TgProxyManager::new()),
             shutting_down: AtomicBool::new(false),
             switch_generation: AtomicU64::new(0),
             silent_pause: AtomicBool::new(false),
@@ -289,6 +309,9 @@ impl AppState {
         tokio::spawn(async move {
             loop {
                 sleep(Duration::from_secs(1)).await;
+                if !state.traffic_meter.lock().unwrap().is_current(&controller) {
+                    return;
+                }
                 let _switch = state.switch_lock.lock().await;
                 if !state.traffic_meter.lock().unwrap().is_current(&controller) {
                     return;
@@ -397,23 +420,6 @@ impl AppState {
         let output = timeout(Duration::from_secs(15), check.output()).await
             .map_err(|_| AppMessage::new("err.singBoxCheckTimeout"))?
             .map_err(|e| AppMessage::new("err.singBoxSpawn").detail(e.to_string()))?;
-fn strip_ansi(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    let mut chars = input.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '\x1b' && chars.peek() == Some(&'[') {
-            chars.next();
-            for next in chars.by_ref() {
-                if ('@'..='~').contains(&next) {
-                    break;
-                }
-            }
-        } else {
-            out.push(c);
-        }
-    }
-    out
-}
 
         if !output.status.success() {
             return Err(AppMessage::new("err.singBoxConfigInvalid")
@@ -735,6 +741,7 @@ fn strip_ansi(input: &str) -> String {
     pub async fn cleanup_on_exit(&self) {
         self.shutting_down.store(true, Ordering::SeqCst);
         let _guard = self.switch_lock.lock().await;
+        self.tg_proxy.lock().await.stop();
         self.stop_vpn_internal(None).await;
         self.disable_kill_switch(None);
         *self.active_vpn.lock().unwrap() = None;

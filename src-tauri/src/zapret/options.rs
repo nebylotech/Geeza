@@ -128,41 +128,99 @@ pub fn read_ipset_status(zapret_dir: &str) -> String {
     "loaded".to_string()
 }
 
-pub fn set_ipset_mode(zapret_dir: &str, mode: &str) -> Result<String, AppMessage> {
-    let lists_dir = Path::new(zapret_dir).join("lists");
-    let list_file = lists_dir.join("ipset-all.txt");
-    let backup_file = lists_dir.join("ipset-all.txt.backup");
+pub fn read_ipset_entry_count(zapret_dir: &str) -> usize {
+    let file = Path::new(zapret_dir).join("lists").join("ipset-all.txt");
+    let Ok(raw) = fs::read_to_string(&file) else {
+        return 0;
+    };
+    raw.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#') && *line != "203.0.113.113/32")
+        .count()
+}
 
-    match mode {
-        "any" => {
-            if list_file.exists() && !backup_file.exists() && read_ipset_status(zapret_dir) == "loaded" {
-                let _ = fs::copy(&list_file, &backup_file);
-            }
-            fs::write(&list_file, "")
-                .map_err(|e| AppMessage::new("err.ipsetWrite").detail(e.to_string()))?;
+fn is_valid_ip_or_cidr(line: &str) -> bool {
+    let (addr_part, prefix_part) = match line.split_once('/') {
+        Some((a, p)) => (a, Some(p)),
+        None => (line, None),
+    };
+    if let Ok(ip) = addr_part.parse::<std::net::IpAddr>() {
+        if let Some(p) = prefix_part {
+            let max = if ip.is_ipv4() { 32 } else { 128 };
+            return p.parse::<u8>().is_ok_and(|n| n <= max);
         }
-        "none" => {
-            if list_file.exists() && !backup_file.exists() && read_ipset_status(zapret_dir) == "loaded" {
-                let _ = fs::copy(&list_file, &backup_file);
-            }
-            fs::write(&list_file, "203.0.113.113/32\r\n")
-                .map_err(|e| AppMessage::new("err.ipsetWrite").detail(e.to_string()))?;
+        return true;
+    }
+    false
+}
+
+const IPSET_REMOTE_URL: &str =
+    "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/refs/heads/main/.service/ipset-service.txt";
+
+pub async fn update_ipset_from_remote(zapret_dir: &str) -> Result<usize, AppMessage> {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    let client = match CLIENT.get() {
+        Some(c) => c,
+        None => {
+            let built = reqwest::Client::builder()
+                .user_agent("GEEZA-Client/0.1")
+                .build()
+                .map_err(|e| AppMessage::new("err.httpClient").detail(e.to_string()))?;
+            CLIENT.get_or_init(|| built)
         }
-        "loaded" => {
-            if backup_file.exists() {
-                fs::copy(&backup_file, &list_file).map_err(|e| {
-                    AppMessage::new("err.ipsetRestoreBackup").detail(e.to_string())
-                })?;
-            } else {
-                return Err(AppMessage::new("err.ipsetBackupMissing"));
-            }
+    };
+
+    let resp = client
+        .get(IPSET_REMOTE_URL)
+        .timeout(std::time::Duration::from_secs(30))
+        .send()
+        .await
+        .map_err(|e| AppMessage::new("err.ipsetDownload").detail(e.to_string()))?;
+    if !resp.status().is_success() {
+        return Err(
+            AppMessage::new("err.ipsetDownload").detail(format!("HTTP {}", resp.status().as_u16()))
+        );
+    }
+    let text = resp
+        .text()
+        .await
+        .map_err(|e| AppMessage::new("err.ipsetDownload").detail(e.to_string()))?;
+
+    let mut clean_lines = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
         }
-        other => {
-            return Err(AppMessage::new("err.ipsetUnknownMode").with("mode", other.to_string()))
+        if is_valid_ip_or_cidr(trimmed) {
+            clean_lines.push(trimmed);
         }
     }
 
-    Ok(read_ipset_status(zapret_dir))
+    if clean_lines.len() < 10 {
+        return Err(AppMessage::new("err.ipsetInvalid"));
+    }
+
+    let lists_dir = Path::new(zapret_dir).join("lists");
+    fs::create_dir_all(&lists_dir)
+        .map_err(|e| AppMessage::new("err.ipsetWrite").detail(e.to_string()))?;
+
+    let list_file = lists_dir.join("ipset-all.txt");
+    let backup_file = lists_dir.join("ipset-all.txt.backup");
+    let tmp_file = lists_dir.join(format!("ipset-all.{}.tmp", uuid::Uuid::new_v4()));
+
+    let mut payload = clean_lines.join("\r\n");
+    payload.push_str("\r\n");
+
+    fs::write(&tmp_file, payload.as_bytes())
+        .map_err(|e| AppMessage::new("err.ipsetWrite").detail(e.to_string()))?;
+    if let Err(e) = fs::rename(&tmp_file, &list_file) {
+        let _ = fs::remove_file(&tmp_file);
+        return Err(AppMessage::new("err.ipsetWrite").detail(e.to_string()));
+    }
+    let _ = fs::remove_file(&backup_file);
+
+    Ok(clean_lines.len())
 }
 
 pub fn read_options(zapret_dir: &str) -> ZapretOptions {
@@ -221,6 +279,7 @@ pub fn read_options(zapret_dir: &str) -> ZapretOptions {
     }
 
     let ipset_status = read_ipset_status(zapret_dir);
+    let ipset_count = read_ipset_entry_count(zapret_dir);
 
     ZapretOptions {
         game_filter_mode,
@@ -228,6 +287,7 @@ pub fn read_options(zapret_dir: &str) -> ZapretOptions {
         game_filter_udp,
         youtube_ws_mode,
         ipset_status,
+        ipset_count,
     }
 }
 

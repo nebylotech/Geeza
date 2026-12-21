@@ -8,6 +8,7 @@ import { UpdateBanner } from "./components/UpdateBanner";
 import { modeTheme } from "./components/modeTheme";
 import { VpnCard } from "./components/VpnCard";
 import { ZapretCard } from "./components/ZapretCard";
+import { TgProxyCard } from "./components/TgProxyCard";
 import { OnboardingWizard } from "./components/onboarding/OnboardingWizard";
 import { SettingsView } from "./components/sheets/SettingsView";
 import { TesterSheet } from "./components/sheets/TesterSheet";
@@ -20,6 +21,7 @@ import type {
   AppUpdateProgress,
   RuntimeStatus,
   StrategyTestProgress,
+  TgProxyStatus,
   VpnMode,
   VpnTraffic,
   ZapretStrategyInfo,
@@ -58,6 +60,8 @@ export default function App() {
   const [updateProgress, setUpdateProgress] = useState<AppUpdateProgress | null>(null);
   const [installingUpdate, setInstallingUpdate] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
+  const [tgProxy, setTgProxy] = useState<TgProxyStatus | null>(null);
+  const [togglingTg, setTogglingTg] = useState(false);
   const notifiedVersionRef = useRef<string | null>(null);
 
   const [hideHosts, setHideHosts] = useState(() => readBoolStorage("geeza_hide_hosts"));
@@ -71,6 +75,8 @@ export default function App() {
   });
   const [theme, setTheme] = useState<ThemePreference>(() => readThemePreference());
   const t = useMemo(() => getDict(lang), [lang]);
+  const tRef = useRef(t);
+  tRef.current = t;
 
   const setLangPersist = useCallback((next: Lang) => {
     setLang(next);
@@ -138,14 +144,16 @@ export default function App() {
 
   const refreshAll = useCallback(async () => {
     try {
-      const [st, cfg, stratList] = await Promise.all([
+      const [st, cfg, stratList, tg] = await Promise.all([
         api.getStatus(),
         api.getConfig(),
         api.listZapretStrategies().catch(() => [] as ZapretStrategyInfo[]),
+        api.getTgProxyStatus().catch(() => null),
       ]);
       setStatus(st);
       setConfig(cfg);
       setStrategies(stratList);
+      if (tg) setTgProxy(tg);
     } catch (e) {
       notifyError(e);
     }
@@ -172,8 +180,8 @@ export default function App() {
               notifiedVersionRef.current = info.latestVersion;
               api
                 .showUpdateNotification(
-                  t.updateToastTitle,
-                  t.updateToastBody.replace("{version}", `v${info.latestVersion}`)
+                  tRef.current.updateToastTitle,
+                  tRef.current.updateToastBody.replace("{version}", `v${info.latestVersion}`)
                 )
                 .catch(() => {});
             }
@@ -212,19 +220,37 @@ export default function App() {
     if (status?.mode !== "vpn") return;
     let cancelled = false;
     let timer: number | undefined;
+    const schedule = (delay = 1500) => {
+      if (cancelled) return;
+      if (timer !== undefined) window.clearTimeout(timer);
+      timer = window.setTimeout(() => void poll(), delay);
+    };
     const poll = async () => {
+      if (cancelled || document.hidden) return;
       try {
         const sample = await api.getVpnTraffic();
         if (!cancelled) setTraffic(sample);
       } catch {
         if (!cancelled) setTraffic(null);
       } finally {
-        if (!cancelled) timer = window.setTimeout(poll, 1000);
+        schedule(1500);
       }
     };
+    const onVisibility = () => {
+      if (document.hidden) {
+        if (timer !== undefined) {
+          window.clearTimeout(timer);
+          timer = undefined;
+        }
+      } else {
+        void poll();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     void poll();
     return () => {
       cancelled = true;
+      document.removeEventListener("visibilitychange", onVisibility);
       if (timer !== undefined) window.clearTimeout(timer);
     };
   }, [status?.mode, status?.connectedSince]);
@@ -453,6 +479,22 @@ export default function App() {
     }
   };
 
+  const handleToggleTgProxy = useCallback(async () => {
+    if (!tgProxy || togglingTg) return;
+    setTogglingTg(true);
+    try {
+      setTgProxy(await api.setTgProxyEnabled(!tgProxy.running));
+    } catch (e) {
+      notifyError(e);
+    } finally {
+      setTogglingTg(false);
+    }
+  }, [tgProxy, togglingTg, notifyError]);
+
+  const handleConnectTgProxy = useCallback(() => {
+    api.openTgProxyLink().catch((e) => notifyError(e));
+  }, [notifyError]);
+
   const handleKillExternal = async (proc: string) => {
     try {
       setStatus(await api.killExternalProcess(proc));
@@ -580,6 +622,16 @@ export default function App() {
           onOpenTester={() => setSheet("tester")}
           onOpenOptions={() => setSheet("zapret-options")}
         />
+
+        {tgProxy && (
+          <TgProxyCard
+            t={t}
+            status={tgProxy}
+            busy={togglingTg}
+            onToggle={() => void handleToggleTgProxy()}
+            onConnect={handleConnectTgProxy}
+          />
+        )}
 
         <VpnCard
           t={t}

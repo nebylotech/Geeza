@@ -354,9 +354,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
         <div className="flex-1 min-h-0 overflow-y-auto px-5 pb-5">
           <div className="relative mx-auto w-full max-w-[460px] min-h-full flex flex-col">
             <div className="absolute top-2 left-1/2 -translate-x-1/2 flex items-center justify-center pointer-events-none z-10">
-              <div className="animate-onboarding-float">
-                <GeezaLogo mode="off" height={34} />
-              </div>
+              <GeezaLogo mode="off" height={34} />
             </div>
 
             <div

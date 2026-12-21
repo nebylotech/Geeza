@@ -71,23 +71,52 @@ pub async fn save_zapret_options(
 }
 
 #[tauri::command]
-pub async fn set_zapret_ipset_mode(
+pub async fn update_zapret_ipset(
     app: AppHandle,
     state: State<'_, Arc<AppState>>,
-    mode: String,
-) -> Result<String, AppMessage> {
+) -> Result<ZapretOptions, AppMessage> {
     let dir = state.config.lock().unwrap().zapret_dir.clone();
-    let res = zapret::set_ipset_mode(&dir, &mode)?;
+    let count = zapret::update_ipset_from_remote(&dir).await?;
     state.push_log(
         Some(&app),
         "zapret",
-        "info",
-        AppMessage::new("log.ipsetModeChanged").with("mode", res.clone()),
+        "success",
+        AppMessage::new("log.ipsetUpdated").with("count", count as u64),
     );
     if *state.mode.lock().unwrap() == AppMode::Zapret {
         state.switch_mode(&app, AppMode::Zapret).await?;
     }
-    Ok(res)
+    Ok(zapret::read_options(&dir))
+}
+
+#[tauri::command]
+pub fn get_zapret_hosts_status() -> zapret::HostsStatus {
+    zapret::get_hosts_status()
+}
+
+#[tauri::command]
+pub async fn update_zapret_hosts(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<zapret::HostsStatus, AppMessage> {
+    let status = zapret::update_hosts_from_remote().await?;
+    state.push_log(
+        Some(&app),
+        "zapret",
+        "success",
+        AppMessage::new("log.hostsUpdated").with("count", status.entry_count as u64),
+    );
+    Ok(status)
+}
+
+#[tauri::command]
+pub fn remove_zapret_hosts(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<zapret::HostsStatus, AppMessage> {
+    let status = zapret::remove_hosts_block()?;
+    state.push_log(Some(&app), "zapret", "info", AppMessage::new("log.hostsRemoved"));
+    Ok(status)
 }
 
 #[tauri::command]
@@ -161,6 +190,29 @@ pub async fn start_strategy_test(
     state.emit_status(&app);
 
     tokio::spawn(async move {
+        let (ipset_res, hosts_res) = tokio::join!(
+            zapret::update_ipset_from_remote(&dir),
+            zapret::update_hosts_from_remote()
+        );
+        match ipset_res {
+            Ok(count) => st.push_log(
+                Some(&app_handle),
+                "zapret",
+                "success",
+                AppMessage::new("log.ipsetUpdated").with("count", count as u64),
+            ),
+            Err(e) => st.push_log(Some(&app_handle), "zapret", "warn", e),
+        }
+        match hosts_res {
+            Ok(hs) => st.push_log(
+                Some(&app_handle),
+                "zapret",
+                "success",
+                AppMessage::new("log.hostsUpdated").with("count", hs.entry_count as u64),
+            ),
+            Err(e) => st.push_log(Some(&app_handle), "zapret", "warn", e),
+        }
+
         let res = zapret::run_strategy_tests(
             dir,
             test_type,

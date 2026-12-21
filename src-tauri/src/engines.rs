@@ -76,12 +76,16 @@ pub fn record_sing_box_version(tag: &str) {
     save_versions(&versions);
 }
 
-fn http_client(timeout_secs: u64) -> Result<reqwest::Client, AppMessage> {
-    reqwest::Client::builder()
-        .timeout(Duration::from_secs(timeout_secs))
+fn shared_http_client() -> Result<&'static reqwest::Client, AppMessage> {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    if let Some(client) = CLIENT.get() {
+        return Ok(client);
+    }
+    let client = reqwest::Client::builder()
         .user_agent("GEEZA-Client/0.1")
         .build()
-        .map_err(|e| AppMessage::new("err.httpClient").detail(e.to_string()))
+        .map_err(|e| AppMessage::new("err.httpClient").detail(e.to_string()))?;
+    Ok(CLIENT.get_or_init(|| client))
 }
 
 async fn fetch_latest_release(
@@ -90,6 +94,7 @@ async fn fetch_latest_release(
 ) -> Result<serde_json::Value, AppMessage> {
     let resp = client
         .get(api_url)
+        .timeout(Duration::from_secs(20))
         .header("Accept", "application/vnd.github+json")
         .send()
         .await
@@ -216,7 +221,7 @@ pub async fn check_engine_updates(
         None
     };
 
-    let client = match http_client(20) {
+    let client = match shared_http_client() {
         Ok(c) => c,
         Err(e) => {
             return Ok(EngineUpdates {
@@ -371,10 +376,11 @@ fn extract_zapret_zip(bytes: &[u8], dest: &Path) -> Result<(), AppMessage> {
 }
 
 async fn download_zapret_archive(dest: &str) -> Result<String, AppMessage> {
-    let client = http_client(180)?;
-    let (tag, zip_url) = fetch_zapret_release(&client).await?;
+    let client = shared_http_client()?;
+    let (tag, zip_url) = fetch_zapret_release(client).await?;
     let resp = client
         .get(&zip_url)
+        .timeout(Duration::from_secs(180))
         .send()
         .await
         .map_err(|e| AppMessage::new("err.zapretDownload").detail(e.to_string()))?;

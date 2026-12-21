@@ -14,6 +14,8 @@ import type {
   VpnTraffic,
   ZapretOptions,
   ZapretStrategyInfo,
+  HostsStatus,
+  TgProxyStatus,
 } from "./types";
 
 export const api = {
@@ -47,7 +49,13 @@ export const api = {
   getZapretOptions: () => invoke<ZapretOptions>("get_zapret_options"),
   saveZapretOptions: (options: ZapretOptions) =>
     invoke<ZapretOptions>("save_zapret_options", { options }),
-  setZapretIpsetMode: (mode: string) => invoke<string>("set_zapret_ipset_mode", { mode }),
+  updateZapretIpset: () => invoke<ZapretOptions>("update_zapret_ipset"),
+  getZapretHostsStatus: () => invoke<HostsStatus>("get_zapret_hosts_status"),
+  updateZapretHosts: () => invoke<HostsStatus>("update_zapret_hosts"),
+  removeZapretHosts: () => invoke<HostsStatus>("remove_zapret_hosts"),
+  getTgProxyStatus: () => invoke<TgProxyStatus>("get_tg_proxy_status"),
+  setTgProxyEnabled: (enabled: boolean) => invoke<TgProxyStatus>("set_tg_proxy_enabled", { enabled }),
+  openTgProxyLink: () => invoke<void>("open_tg_proxy_link"),
   readZapretList: (fileName: string) => invoke<string>("read_zapret_list", { fileName }),
   saveZapretList: (fileName: string, content: string) =>
     invoke<void>("save_zapret_list", { fileName, content }),

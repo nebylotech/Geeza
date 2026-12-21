@@ -142,6 +142,20 @@ export interface ZapretOptions {
   gameFilterUdp: string;
   youtubeWsMode: string;
   ipsetStatus: string;
+  ipsetCount: number;
+}
+
+export interface HostsStatus {
+  installed: boolean;
+  entryCount: number;
+  isAdmin: boolean;
+}
+
+export interface TgProxyStatus {
+  running: boolean;
+  port: number;
+  secret: string;
+  link: string;
 }
 
 export interface TargetTestLine {

@@ -92,7 +92,7 @@ impl VpnController {
             download_total: u64,
             upload_total: u64,
         }
-        let totals = self
+        let bytes = self
             .client
             .get(format!("http://{}/connections", self.address))
             .bearer_auth(&self.secret)
@@ -102,9 +102,10 @@ impl VpnController {
             .ok()?
             .error_for_status()
             .ok()?
-            .json::<Totals>()
+            .bytes()
             .await
             .ok()?;
+        let totals: Totals = serde_json::from_slice(&bytes).ok()?;
         Some(VpnTraffic {
             downloaded_bytes: totals.download_total,
             uploaded_bytes: totals.upload_total,

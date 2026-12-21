@@ -2,7 +2,7 @@
 
 Единый десктопный клиент для Windows на **Tauri / React / Rust**, объединяющий управление **VPN (sing-box)** и **обходом DPI (zapret)** в одном компактном интерфейсе.
 
-> Текущая версия: `0.1.2-alpha`
+> Текущая версия: `0.1.3-alpha`
 
 ## Возможности
 
@@ -39,6 +39,7 @@ GEEZA является независимым приложением-оболо�
 - **[sing-box](https://github.com/SagerNet/sing-box)** by SagerNet — лицензия [GPL-3.0](https://github.com/SagerNet/sing-box/blob/main/LICENSE). Используется как отдельный внешний процесс для VPN (TUN / системный прокси). Название `sing-box` принадлежит его авторам; GEEZA не является официальным клиентом sing-box.
 - **[zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube)** by Flowseal — лицензия [MIT](https://github.com/Flowseal/zapret-discord-youtube/blob/main/LICENSE.txt). Стратегии, скрипты и сборка для Windows.
 - **[zapret](https://github.com/bol-van/zapret)** by bol-van — лицензия [MIT](https://github.com/bol-van/zapret/blob/master/LICENSE.txt). Ядро обхода DPI (`winws2.exe`).
+- **[tg-ws-proxy](https://github.com/Flowseal/tg-ws-proxy)** by Flowseal и **[tg-ws-proxy-rs](https://github.com/valnesfjord/tg-ws-proxy-rs)** by valnesfjord — лицензия MIT. Встроенный локальный MTProto-over-WebSocket прокси для Telegram адаптирован на базе этих проектов.
 - **[WinDivert](https://github.com/basil00/WinDivert)** by basil00 — двойная лицензия [LGPL-3.0 / GPL-2.0](https://github.com/basil00/WinDivert/blob/master/LICENSE). Драйвер перехвата пакетов Windows, распространяется в составе сборки zapret.
 - **[Cygwin (`cygwin1.dll`)](https://www.cygwin.com/)** — лицензия LGPL-3.0 (with linking exception). Поставляется в составе сборки zapret для Windows.
 - **[sing-geosite](https://github.com/SagerNet/sing-geosite)** и **[sing-geoip](https://github.com/SagerNet/sing-geoip)** by SagerNet — лицензия GPL-3.0 / CC-BY-SA-4.0. Базовые наборы правил маршрутизации.

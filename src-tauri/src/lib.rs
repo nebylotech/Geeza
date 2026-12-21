@@ -5,6 +5,7 @@ mod killswitch;
 mod models;
 mod orchestrator;
 mod storage;
+mod tg_proxy;
 mod tray;
 mod updater;
 mod vpn;
@@ -37,6 +38,26 @@ pub fn run() {
             let _ = tray::build_tray(app);
             let mode = *app.state::<Arc<AppState>>().mode.lock().unwrap();
             orchestrator::sync_app_icons(app.handle(), mode);
+            let st = app.state::<Arc<AppState>>().inner().clone();
+            let (enabled, port, secret) = {
+                let cfg = st.config.lock().unwrap();
+                (cfg.tg_proxy_enabled, cfg.tg_proxy_port, cfg.tg_proxy_secret.clone())
+            };
+            if enabled {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    let p = if port == 0 { tg_proxy::DEFAULT_PORT } else { port };
+                    match st.tg_proxy.lock().await.start(p, secret).await {
+                        Ok(info) => st.push_log(
+                            Some(&handle),
+                            "tg-proxy",
+                            "success",
+                            i18n::AppMessage::new("log.tgProxyStarted").with("port", info.port as u64),
+                        ),
+                        Err(e) => st.push_log(Some(&handle), "tg-proxy", "error", e),
+                    }
+                });
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -75,7 +96,10 @@ pub fn run() {
             commands::zapret::select_zapret_strategy,
             commands::zapret::get_zapret_options,
             commands::zapret::save_zapret_options,
-            commands::zapret::set_zapret_ipset_mode,
+            commands::zapret::update_zapret_ipset,
+            commands::zapret::get_zapret_hosts_status,
+            commands::zapret::update_zapret_hosts,
+            commands::zapret::remove_zapret_hosts,
             commands::zapret::read_zapret_list,
             commands::zapret::save_zapret_list,
             commands::zapret::start_strategy_test,
@@ -91,6 +115,9 @@ pub fn run() {
             updater::check_app_update,
             updater::download_and_install_update,
             updater::show_update_notification,
+            tg_proxy::get_tg_proxy_status,
+            tg_proxy::set_tg_proxy_enabled,
+            tg_proxy::open_tg_proxy_link,
         ])
         .run(tauri::generate_context!())
         .expect("error while running GEEZA application");

@@ -98,6 +98,16 @@ pub struct AppConfig {
     pub onboarding_completed: bool,
     #[serde(default)]
     pub kill_switch: bool,
+    #[serde(default)]
+    pub tg_proxy_enabled: bool,
+    #[serde(default = "default_tg_proxy_port")]
+    pub tg_proxy_port: u16,
+    #[serde(default)]
+    pub tg_proxy_secret: String,
+}
+
+fn default_tg_proxy_port() -> u16 {
+    crate::tg_proxy::DEFAULT_PORT
 }
 
 impl Default for AppConfig {
@@ -120,6 +130,9 @@ impl Default for AppConfig {
             routing: crate::vpn::routing::settings_for_preset(RoutingPreset::Recommended),
             onboarding_completed: false,
             kill_switch: false,
+            tg_proxy_enabled: false,
+            tg_proxy_port: crate::tg_proxy::DEFAULT_PORT,
+            tg_proxy_secret: crate::tg_proxy::generate_secret(),
         }
     }
 }
@@ -197,6 +210,8 @@ pub struct ZapretOptions {
     pub game_filter_udp: String,
     pub youtube_ws_mode: String,
     pub ipset_status: String,
+    #[serde(default)]
+    pub ipset_count: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

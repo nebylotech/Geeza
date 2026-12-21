@@ -5,7 +5,6 @@ import {
   Gamepad2,
   PlayCircle,
   Save,
-  Shield,
 } from "lucide-react";
 import { api } from "../../api";
 import { type Dict } from "../../i18n";
@@ -49,12 +48,6 @@ export const ZapretOptionsSheet: React.FC<{
     { id: "ws-fake", label: t.ytFake },
   ];
 
-  const ipsetModes = [
-    { id: "loaded", label: t.ipsetLoaded, hint: t.ipsetLoadedHint },
-    { id: "any", label: t.ipsetAny, hint: t.ipsetAnyHint },
-    { id: "none", label: t.modeDisabled, hint: t.ipsetNoneHint },
-  ];
-
   useEffect(() => {
     api
       .getZapretOptions()
@@ -82,15 +75,6 @@ export const ZapretOptionsSheet: React.FC<{
     }
   };
 
-  const setIpset = async (mode: string) => {
-    try {
-      const st = await api.setZapretIpsetMode(mode);
-      if (opts) setOpts({ ...opts, ipsetStatus: st });
-    } catch (e) {
-      onError(e);
-    }
-  };
-
   const saveList = async () => {
     try {
       await api.saveZapretList(listFile, listText);
@@ -104,7 +88,6 @@ export const ZapretOptionsSheet: React.FC<{
       t={t}
       title={t.optionsTitle}
       glowColor={accent.glow}
-      subtitle={t.optionsSubtitle}
       onClose={onClose}
     >
       <div className="space-y-4">
@@ -168,41 +151,6 @@ export const ZapretOptionsSheet: React.FC<{
                 activeItemClassName={accent.text}
                 inactiveItemClassName="text-white/55 hover:text-white/90"
               />
-            </div>
-
-            <div className="rounded-[20px] bg-white/[0.03] border border-white/[0.07] p-4 space-y-3">
-              <div className="flex items-start gap-2.5">
-                <Shield className={`w-4 h-4 ${accent.icon} shrink-0 mt-0.5`} />
-                <div>
-                  <div className="text-[14px] font-medium text-white/95 leading-snug">
-                    {t.optsIpset}
-                  </div>
-                  <div className="text-[12px] text-white/45 mt-0.5 leading-snug">
-                    {t.optsIpsetDesc}
-                  </div>
-                </div>
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                {ipsetModes.map((m) => {
-                  const active = opts.ipsetStatus === m.id;
-                  return (
-                    <button
-                      key={m.id}
-                      onClick={() => setIpset(m.id)}
-                      className={`px-2.5 py-2 rounded-2xl border text-left transition-colors duration-300 cursor-pointer ${
-                        active
-                          ? accent.selected
-                          : "bg-black/35 border-white/[0.06] text-white/60 hover:text-white/90 hover:bg-white/[0.04]"
-                      }`}
-                    >
-                      <div className="text-[13px] font-semibold leading-tight">{m.label}</div>
-                      <div className="text-[11px] text-white/40 mt-0.5 leading-tight">
-                        {m.hint}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
             </div>
           </div>
         )}
