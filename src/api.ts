@@ -6,6 +6,7 @@ import type {
   EngineUpdates,
   RuntimeStatus,
   RoutingPreset,
+  RoutingSettings,
   StrategyTestType,
   TrayLabels,
   VpnMode,
@@ -27,9 +28,12 @@ export const api = {
     proxyPort?: number;
     minimizeToTray?: boolean;
     onboardingCompleted?: boolean;
+    killSwitch?: boolean;
   }) => invoke<AppConfig>("update_settings", payload),
 
   applyRoutingPreset: (preset: RoutingPreset) => invoke<AppConfig>("apply_routing_preset", { preset }),
+  updateRoutingSettings: (settings: RoutingSettings) =>
+    invoke<AppConfig>("update_routing_settings", { settings }),
   switchMode: (target: AppMode) => invoke<RuntimeStatus>("switch_mode", { target }),
   relaunchAsAdmin: () => invoke<void>("relaunch_as_admin"),
   emergencyReset: (removeZapretService: boolean) =>
@@ -67,6 +71,8 @@ export const api = {
   checkAppUpdate: () => invoke<AppUpdateInfo>("check_app_update"),
   downloadAndInstallUpdate: (downloadUrl: string, version: string) =>
     invoke<void>("download_and_install_update", { downloadUrl, version }),
+  showUpdateNotification: (title: string, body: string) =>
+    invoke<void>("show_update_notification", { title, body }),
 
   setTrayLabels: (labels: TrayLabels) => invoke<void>("set_tray_labels", { labels }),
 };

@@ -136,6 +136,7 @@ pub struct AppState {
     pub test_cancel: Arc<AtomicBool>,
     proxy_lease: Mutex<Option<SystemProxyLease>>,
     active_vpn: Mutex<Option<VpnLaunch>>,
+    pub kill_switch: Mutex<crate::killswitch::KillSwitch>,
     shutting_down: AtomicBool,
     switch_generation: AtomicU64,
     pub silent_pause: AtomicBool,
@@ -180,6 +181,7 @@ impl AppState {
             test_cancel: Arc::new(AtomicBool::new(false)),
             proxy_lease: Mutex::new(None),
             active_vpn: Mutex::new(None),
+            kill_switch: Mutex::new(crate::killswitch::KillSwitch::new()),
             shutting_down: AtomicBool::new(false),
             switch_generation: AtomicU64::new(0),
             silent_pause: AtomicBool::new(false),
@@ -326,6 +328,25 @@ impl AppState {
         Ok(())
     }
 
+    pub fn disable_kill_switch(&self, app: Option<&AppHandle>) {
+        let was_active = {
+            let mut ks = self.kill_switch.lock().unwrap();
+            let active = ks.is_active();
+            ks.disable();
+            active
+        };
+        if was_active {
+            self.push_log(app, "vpn", "info", AppMessage::new("log.killSwitchDisabled"));
+        }
+    }
+
+    pub fn enable_kill_switch(&self, app: Option<&AppHandle>, sing_box_exe: &std::path::Path) -> Result<(), AppMessage> {
+        let mut ks = self.kill_switch.lock().unwrap();
+        ks.enable(sing_box_exe)?;
+        self.push_log(app, "vpn", "info", AppMessage::new("log.killSwitchEnabled"));
+        Ok(())
+    }
+
     async fn stop_vpn_internal(&self, app: Option<&AppHandle>) {
         let _ = self.sample_traffic().await;
         self.traffic_meter.lock().unwrap().detach();
@@ -376,9 +397,27 @@ impl AppState {
         let output = timeout(Duration::from_secs(15), check.output()).await
             .map_err(|_| AppMessage::new("err.singBoxCheckTimeout"))?
             .map_err(|e| AppMessage::new("err.singBoxSpawn").detail(e.to_string()))?;
+fn strip_ansi(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' && chars.peek() == Some(&'[') {
+            chars.next();
+            for next in chars.by_ref() {
+                if ('@'..='~').contains(&next) {
+                    break;
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
         if !output.status.success() {
             return Err(AppMessage::new("err.singBoxConfigInvalid")
-                .with("detail", String::from_utf8_lossy(&output.stderr).trim().to_string()));
+                .with("detail", strip_ansi(String::from_utf8_lossy(&output.stderr).trim())));
         }
 
         let mut cmd = hidden_tokio_command(launch.engine.to_string_lossy().as_ref());
@@ -444,7 +483,7 @@ impl AppState {
                 .clone()
                 .or_else(|| last_stderr.lock().unwrap().clone());
             return Err(match detail {
-                Some(detail) => AppMessage::new("err.vpnStartupDetail").with_msg("error", &error).detail(detail),
+                Some(detail) => AppMessage::new("err.vpnStartupDetail").with_msg("error", &error).detail(strip_ansi(&detail)),
                 None => error,
             });
         }
@@ -510,6 +549,7 @@ impl AppState {
             AppMode::Off => {
                 self.push_log(Some(app), "core", "info", AppMessage::new("log.switchingToOff"));
                 self.stop_vpn_internal(Some(app)).await;
+                self.disable_kill_switch(Some(app));
                 *self.active_vpn.lock().unwrap() = None;
                 let logs = stop_zapret_service(false).await;
                 for l in logs {
@@ -529,6 +569,7 @@ impl AppState {
                 );
 
                 self.stop_vpn_internal(Some(app)).await;
+                self.disable_kill_switch(Some(app));
                 *self.active_vpn.lock().unwrap() = None;
 
                 let cfg = self.config.lock().unwrap().clone();
@@ -591,6 +632,12 @@ impl AppState {
                 self.traffic_meter.lock().unwrap().reset();
                 *self.connected_since.lock().unwrap() = None;
                 let launch = launch.as_ref().expect("VPN target has a prepared launch");
+                let ks_enabled = self.config.lock().unwrap().kill_switch;
+                if ks_enabled && launch.mode == VpnMode::Tun {
+                    self.enable_kill_switch(Some(app), &launch.engine)?;
+                } else {
+                    self.disable_kill_switch(Some(app));
+                }
                 self.start_vpn(app, launch).await?;
                 *self.mode.lock().unwrap() = AppMode::Vpn;
                 *self.connected_since.lock().unwrap() = Some(Utc::now().timestamp());
@@ -603,6 +650,7 @@ impl AppState {
         if let Err(error) = &result {
             if target == AppMode::Vpn {
                 self.stop_vpn_internal(Some(app)).await;
+                self.disable_kill_switch(Some(app));
                 *self.active_vpn.lock().unwrap() = None;
             }
             self.push_log(Some(app), "core", "error", error.clone());
@@ -688,6 +736,7 @@ impl AppState {
         self.shutting_down.store(true, Ordering::SeqCst);
         let _guard = self.switch_lock.lock().await;
         self.stop_vpn_internal(None).await;
+        self.disable_kill_switch(None);
         *self.active_vpn.lock().unwrap() = None;
     }
 }

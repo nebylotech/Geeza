@@ -173,14 +173,13 @@ pub fn load_config() -> AppConfig {
                     .as_ref()
                     .is_some_and(|legacy| PathBuf::from(&cfg.zapret_dir) == *legacy && !legacy.exists());
                 let mut needs_save = was_plaintext;
-                let preset = if cfg.routing.enabled {
-                    crate::models::RoutingPreset::Recommended
-                } else {
-                    crate::models::RoutingPreset::AllVpn
-                };
-                let routing = crate::vpn::routing::settings_for_preset(preset);
-                if cfg.routing != routing {
-                    cfg.routing = routing;
+                if cfg.routing.enabled
+                    && (cfg.routing.actions.is_empty()
+                        || crate::vpn::routing::validate(&cfg.routing).is_err())
+                {
+                    cfg.routing = crate::vpn::routing::settings_for_preset(
+                        crate::models::RoutingPreset::Recommended,
+                    );
                     needs_save = true;
                 }
                 if cfg.zapret_dir.trim().is_empty() || is_legacy_default {

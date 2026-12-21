@@ -1,5 +1,5 @@
 use crate::i18n::AppMessage;
-use crate::models::{AppConfig, AppMode, LogEntry, RoutingPreset, RuntimeStatus, VpnMode, VpnTraffic};
+use crate::models::{AppConfig, AppMode, LogEntry, RoutingPreset, RoutingSettings, RuntimeStatus, VpnMode, VpnTraffic};
 use crate::orchestrator::AppState;
 use crate::storage::save_config;
 use crate::tray::TrayLabels;
@@ -32,6 +32,7 @@ pub fn update_settings(
     proxy_port: Option<u16>,
     minimize_to_tray: Option<bool>,
     onboarding_completed: Option<bool>,
+    kill_switch: Option<bool>,
 ) -> Result<AppConfig, AppMessage> {
     let mut current = state.config.lock().unwrap();
     let mut cfg = current.clone();
@@ -59,11 +60,69 @@ pub fn update_settings(
     if let Some(done) = onboarding_completed {
         cfg.onboarding_completed = done;
     }
+    if let Some(ks) = kill_switch {
+        cfg.kill_switch = ks;
+        let is_tun_vpn = *state.mode.lock().unwrap() == AppMode::Vpn && cfg.vpn_mode == VpnMode::Tun;
+        if ks && is_tun_vpn {
+            let engine = crate::storage::resolve_sing_box_path(&cfg);
+            state.enable_kill_switch(Some(&app), &engine)?;
+        } else if !ks {
+            state.disable_kill_switch(Some(&app));
+        }
+    }
     save_config(&cfg)?;
     *current = cfg.clone();
     drop(current);
     state.emit_status(&app);
     Ok(cfg)
+}
+
+#[tauri::command]
+pub async fn update_routing_settings(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    settings: RoutingSettings,
+) -> Result<AppConfig, AppMessage> {
+    use std::sync::atomic::Ordering;
+    crate::vpn::routing::validate(&settings)?;
+    let _operation = state.switch_lock.lock().await;
+    if state.silent_pause.load(Ordering::SeqCst) || state.test_running.load(Ordering::SeqCst) {
+        return Err(AppMessage::new("err.vpnOperationBusy"));
+    }
+    let previous = {
+        let mut current = state.config.lock().unwrap();
+        let mut updated = current.clone();
+        let previous = updated.routing.clone();
+        updated.routing = settings;
+        if updated.routing == previous {
+            return Ok(current.clone());
+        }
+        save_config(&updated)?;
+        *current = updated;
+        previous
+    };
+
+    let vpn_active = *state.mode.lock().unwrap() == AppMode::Vpn;
+    if vpn_active {
+        if let Err(error) = state.switch_mode_locked(&app, AppMode::Vpn).await {
+            let rollback = {
+                let mut current = state.config.lock().unwrap();
+                let mut restored = current.clone();
+                restored.routing = previous;
+                save_config(&restored).map(|_| *current = restored)
+            };
+            state.emit_status(&app);
+            return match rollback {
+                Ok(()) => Err(error),
+                Err(restore) => Err(AppMessage::new("err.routingRollback")
+                    .with_msg("error", &error)
+                    .with_msg("restore", &restore)),
+            };
+        }
+    }
+    state.emit_status(&app);
+    let config = state.config.lock().unwrap().clone();
+    Ok(config)
 }
 
 #[tauri::command]
@@ -146,6 +205,7 @@ pub async fn emergency_reset(
         state.push_log(Some(&app), "guard", "info", l);
     }
     win_sys::disable_proxy()?;
+    state.disable_kill_switch(Some(&app));
     state.push_log(
         Some(&app),
         "guard",

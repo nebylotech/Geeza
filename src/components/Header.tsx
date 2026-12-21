@@ -18,6 +18,7 @@ interface HeaderProps {
   mode: AppMode;
   connectedSince: number | null;
   isAdmin: boolean;
+  hasUpdate?: boolean;
   onRelaunchAdmin: () => void;
   onOpenSettings: () => void;
 }
@@ -28,6 +29,7 @@ export const Header: React.FC<HeaderProps> = React.memo(
     mode,
     connectedSince,
     isAdmin,
+    hasUpdate = false,
     onRelaunchAdmin,
     onOpenSettings,
   }) => {
@@ -57,10 +59,13 @@ export const Header: React.FC<HeaderProps> = React.memo(
         )}
         <button
           onClick={onOpenSettings}
-          className="w-8 h-8 rounded-full hover:bg-white/[0.08] flex items-center justify-center text-white/50 hover:text-white transition-colors cursor-pointer"
+          className="relative w-8 h-8 rounded-full hover:bg-white/[0.08] flex items-center justify-center text-white/50 hover:text-white transition-colors cursor-pointer"
           title={t.settings}
         >
           <Settings className="w-3.5 h-3.5" />
+          {hasUpdate && (
+            <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#0A84FF] ring-2 ring-[#0e0e10]" />
+          )}
         </button>
       </>
     );

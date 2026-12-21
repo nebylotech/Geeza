@@ -1,6 +1,7 @@
 mod commands;
 mod engines;
 mod i18n;
+mod killswitch;
 mod models;
 mod orchestrator;
 mod storage;
@@ -62,6 +63,7 @@ pub fn run() {
             commands::core::get_config,
             commands::core::update_settings,
             commands::core::apply_routing_preset,
+            commands::core::update_routing_settings,
             commands::core::switch_mode,
             commands::core::relaunch_as_admin,
             commands::core::emergency_reset,
@@ -88,6 +90,7 @@ pub fn run() {
             engines::download_zapret_binary,
             updater::check_app_update,
             updater::download_and_install_update,
+            updater::show_update_notification,
         ])
         .run(tauri::generate_context!())
         .expect("error while running GEEZA application");

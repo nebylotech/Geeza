@@ -132,7 +132,7 @@ $targets = @(
     },
     @{
         Path    = 'src/components/sheets/SettingsView.tsx'
-        Pattern = '(GEEZA v)[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?'
+        Pattern = '(v)[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?'
         FirstOnly = $false
         NoSuffix  = $true
     },

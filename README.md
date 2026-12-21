@@ -2,13 +2,13 @@
 
 Единый десктопный клиент для Windows на **Tauri / React / Rust**, объединяющий управление **VPN (sing-box)** и **обходом DPI (zapret)** в одном компактном интерфейсе.
 
-> Текущая версия: `0.1.1-alpha`
+> Текущая версия: `0.1.2-alpha`
 
 ## Возможности
 
 - **Два режима работы с защитой от конфликтов** — переключение между `VPN` (TUN или системный прокси) и `Zapret` с автоматической остановкой конкурирующей службы и выгрузкой драйвера `WinDivert`.
 - **Управление Zapret** — выбор стратегий `general*.bat`, автоподбор стратегии (Standard / DPI), настройка Game Filter, YouTube WS, IPSet и пользовательских списков.
-- **Управление VPN (`sing-box`)** — импорт подписок и ссылок (`VLESS`, `VMess`, `Trojan`, `Hysteria2`, `Shadowsocks`), проверка пинга, готовые пресеты маршрутизации (включая `roscomvpn`), счётчик трафика.
+- **Управление VPN (`sing-box`)** — импорт подписок и ссылок (`VLESS`, `VMess`, `Trojan`, `Hysteria2`, `Shadowsocks`), проверка пинга, интерактивная маршрутизация по категориям (`SagerNet` + `legiz-ru` + `MetaCubeX`), WFP Kill Switch, счётчик трафика.
 - **Темы оформления** — поддержка тёмной, светлой и системной темы Windows (по умолчанию выбирается системная тема с реакцией на её смену).
 - **Автообновление** — проверка новых релизов (включая `-alpha`/`-beta` prerelease) на GitHub с загрузкой, прогресс-баром, тихой установкой и автоматическим перезапуском.
 - **Один экземпляр приложения** — повторный запуск не плодит копии окна, а фокусирует уже открытый экземпляр.
@@ -41,7 +41,9 @@ GEEZA является независимым приложением-оболо�
 - **[zapret](https://github.com/bol-van/zapret)** by bol-van — лицензия [MIT](https://github.com/bol-van/zapret/blob/master/LICENSE.txt). Ядро обхода DPI (`winws2.exe`).
 - **[WinDivert](https://github.com/basil00/WinDivert)** by basil00 — двойная лицензия [LGPL-3.0 / GPL-2.0](https://github.com/basil00/WinDivert/blob/master/LICENSE). Драйвер перехвата пакетов Windows, распространяется в составе сборки zapret.
 - **[Cygwin (`cygwin1.dll`)](https://www.cygwin.com/)** — лицензия LGPL-3.0 (with linking exception). Поставляется в составе сборки zapret для Windows.
-- **[roscomvpn-geosite](https://github.com/hydraponique/roscomvpn-geosite)** и **[roscomvpn-geoip](https://github.com/hydraponique/roscomvpn-geoip)** by hydraponique — лицензия MIT. Наборы правил маршрутизации.
+- **[sing-geosite](https://github.com/SagerNet/sing-geosite)** и **[sing-geoip](https://github.com/SagerNet/sing-geoip)** by SagerNet — лицензия GPL-3.0 / CC-BY-SA-4.0. Базовые наборы правил маршрутизации.
+- **[sb-rule-sets](https://github.com/legiz-ru/sb-rule-sets)** by legiz-ru — наборы правил `.srs` для `sing-box` (РФ-сегмент, заблокированные сервисы, торрент-клиенты).
+- **[meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat)** by MetaCubeX — GeoIP-правила для Telegram Desktop (`geoip-telegram.srs`).
 - **[Medeo Font](https://github.com/DNFDEVS/medeo-font)** by DNF Studio — лицензия [SIL Open Font License 1.1](https://github.com/DNFDEVS/medeo-font/blob/main/LICENSE).
 - **[Lucide Icons](https://lucide.dev/)** — лицензия ISC.
 - **[Tauri](https://tauri.app/)**, **React**, **Tailwind CSS**, **Vite**, **Tokio**, **Reqwest**, **Serde** и другие open-source библиотеки (лицензии MIT / Apache-2.0).

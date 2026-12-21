@@ -96,6 +96,8 @@ pub struct AppConfig {
     pub routing: RoutingSettings,
     #[serde(default)]
     pub onboarding_completed: bool,
+    #[serde(default)]
+    pub kill_switch: bool,
 }
 
 impl Default for AppConfig {
@@ -115,8 +117,9 @@ impl Default for AppConfig {
             minimize_to_tray: true,
             vpn_profiles: Vec::new(),
             subscriptions: Vec::new(),
-            routing: RoutingSettings::default(),
+            routing: crate::vpn::routing::settings_for_preset(RoutingPreset::Recommended),
             onboarding_completed: false,
+            kill_switch: false,
         }
     }
 }

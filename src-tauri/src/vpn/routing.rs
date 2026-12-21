@@ -2,7 +2,10 @@ use crate::i18n::AppMessage;
 use crate::models::{RoutingAction, RoutingFallback, RoutingPreset, RoutingSettings};
 use serde_json::{json, Value};
 
-const CDN: &str = "https://cdn.jsdelivr.net/gh/hydraponique";
+const SAGERNET_GEOSITE: &str = "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set";
+const SAGERNET_GEOIP: &str = "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set";
+const LEGIZ_BASE: &str = "https://raw.githubusercontent.com/legiz-ru/sb-rule-sets/main";
+const METACUBEX_GEOIP: &str = "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geoip";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RuleKind {
@@ -10,32 +13,33 @@ enum RuleKind {
     Geoip,
 }
 
-impl RuleKind {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Geosite => "geosite",
-            Self::Geoip => "geoip",
-        }
-    }
+#[derive(Clone, Copy)]
+enum RuleSource {
+    SagerNetSite(&'static str),
+    SagerNetIp(&'static str),
+    MetaCubeXIp(&'static str),
+    Legiz(&'static str),
 }
 
 struct Rule {
+    id: &'static str,
     kind: RuleKind,
-    category: &'static str,
+    source: RuleSource,
     recommended: RoutingAction,
 }
 
 impl Rule {
     fn id(&self) -> String {
-        format!("{}-{}", self.kind.name(), self.category)
+        self.id.to_string()
     }
 
     fn url(&self) -> String {
-        format!(
-            "{CDN}/roscomvpn-{}/release/sing-box/{}.srs",
-            self.kind.name(),
-            self.category
-        )
+        match self.source {
+            RuleSource::SagerNetSite(name) => format!("{SAGERNET_GEOSITE}/geosite-{name}.srs"),
+            RuleSource::SagerNetIp(name) => format!("{SAGERNET_GEOIP}/geoip-{name}.srs"),
+            RuleSource::MetaCubeXIp(name) => format!("{METACUBEX_GEOIP}/{name}.srs"),
+            RuleSource::Legiz(file) => format!("{LEGIZ_BASE}/{file}"),
+        }
     }
 }
 
@@ -44,139 +48,130 @@ use RuleKind::{Geoip, Geosite};
 
 const RULES: &[Rule] = &[
     Rule {
+        id: "geosite-category-ru",
         kind: Geosite,
-        category: "whitelist",
+        source: RuleSource::SagerNetSite("category-ru"),
         recommended: Direct,
     },
     Rule {
+        id: "legiz-inside-ru",
         kind: Geosite,
-        category: "category-ru",
+        source: RuleSource::Legiz("itdoginfo-inside-russia.srs"),
         recommended: Direct,
     },
     Rule {
+        id: "legiz-ru-bundle",
         kind: Geosite,
-        category: "category-geoblock-ru",
+        source: RuleSource::Legiz("ru-bundle.srs"),
         recommended: Proxy,
     },
     Rule {
+        id: "geosite-private",
         kind: Geosite,
-        category: "private",
+        source: RuleSource::SagerNetSite("private"),
         recommended: Direct,
     },
     Rule {
+        id: "geosite-apple",
         kind: Geosite,
-        category: "apple",
+        source: RuleSource::SagerNetSite("apple"),
         recommended: Direct,
     },
     Rule {
+        id: "geosite-microsoft",
         kind: Geosite,
-        category: "microsoft",
+        source: RuleSource::SagerNetSite("microsoft"),
         recommended: Direct,
     },
     Rule {
+        id: "geosite-google-play",
         kind: Geosite,
-        category: "push",
-        recommended: Direct,
-    },
-    Rule {
-        kind: Geosite,
-        category: "google-play",
+        source: RuleSource::SagerNetSite("google-play"),
         recommended: Proxy,
     },
     Rule {
+        id: "geosite-google-deepmind",
         kind: Geosite,
-        category: "google-deepmind",
+        source: RuleSource::SagerNetSite("google-deepmind"),
         recommended: Proxy,
     },
     Rule {
+        id: "geosite-github",
         kind: Geosite,
-        category: "github",
+        source: RuleSource::SagerNetSite("github"),
         recommended: Proxy,
     },
     Rule {
+        id: "geosite-telegram",
         kind: Geosite,
-        category: "telegram",
+        source: RuleSource::SagerNetSite("telegram"),
         recommended: Proxy,
     },
     Rule {
+        id: "geosite-youtube",
         kind: Geosite,
-        category: "youtube",
+        source: RuleSource::SagerNetSite("youtube"),
         recommended: Proxy,
     },
     Rule {
+        id: "geosite-twitch",
         kind: Geosite,
-        category: "twitch",
+        source: RuleSource::SagerNetSite("twitch"),
         recommended: Direct,
     },
     Rule {
+        id: "geosite-pinterest",
         kind: Geosite,
-        category: "twitch-ads",
-        recommended: Proxy,
-    },
-    Rule {
-        kind: Geosite,
-        category: "pinterest",
+        source: RuleSource::SagerNetSite("pinterest"),
         recommended: Direct,
     },
     Rule {
+        id: "geosite-steam",
         kind: Geosite,
-        category: "steam",
+        source: RuleSource::SagerNetSite("steam"),
         recommended: Direct,
     },
     Rule {
+        id: "geosite-epicgames",
         kind: Geosite,
-        category: "epicgames",
+        source: RuleSource::SagerNetSite("epicgames"),
         recommended: Direct,
     },
     Rule {
+        id: "geosite-riot",
         kind: Geosite,
-        category: "riot",
+        source: RuleSource::SagerNetSite("riot"),
         recommended: Direct,
     },
     Rule {
+        id: "geosite-category-games",
         kind: Geosite,
-        category: "escapefromtarkov",
+        source: RuleSource::SagerNetSite("category-games"),
         recommended: Direct,
     },
     Rule {
+        id: "geosite-category-ads-all",
         kind: Geosite,
-        category: "faceit",
-        recommended: Direct,
-    },
-    Rule {
-        kind: Geosite,
-        category: "origin",
-        recommended: Direct,
-    },
-    Rule {
-        kind: Geosite,
-        category: "category-ads",
+        source: RuleSource::SagerNetSite("category-ads-all"),
         recommended: Block,
     },
     Rule {
+        id: "legiz-torrent-clients",
         kind: Geosite,
-        category: "win-spy",
-        recommended: Block,
-    },
-    Rule {
-        kind: Geosite,
-        category: "torrent",
-        recommended: Off,
-    },
-    Rule {
-        kind: Geoip,
-        category: "whitelist",
+        source: RuleSource::Legiz("torrent-clients.srs"),
         recommended: Direct,
     },
     Rule {
+        id: "geoip-ru",
         kind: Geoip,
-        category: "direct",
+        source: RuleSource::SagerNetIp("ru"),
         recommended: Direct,
     },
     Rule {
+        id: "geoip-telegram",
         kind: Geoip,
-        category: "private",
-        recommended: Direct,
+        source: RuleSource::MetaCubeXIp("telegram"),
+        recommended: Proxy,
     },
 ];
 
@@ -206,20 +201,6 @@ pub struct RoutingRules {
     pub dns: Vec<Value>,
 }
 
-const YANDEX_DOMAINS: &[&str] = &[
-    "yandex.ru",
-    "yandex.net",
-    "yandex.com",
-    "yandex.by",
-    "yandex.kz",
-    "ya.ru",
-    "yastatic.net",
-    "yastat.net",
-    "yandexcloud.net",
-    "yandex-bank.net",
-    "kinopoisk.ru",
-];
-
 pub fn build(settings: &RoutingSettings) -> RoutingRules {
     let mut result = RoutingRules {
         sets: Vec::new(),
@@ -230,16 +211,49 @@ pub fn build(settings: &RoutingSettings) -> RoutingRules {
         return result;
     }
 
-    result.route.push(json!({
-        "domain_suffix": YANDEX_DOMAINS,
-        "action": "route",
-        "outbound": "direct"
-    }));
-    result.dns.push(json!({
-        "domain_suffix": YANDEX_DOMAINS,
-        "action": "route",
-        "server": "local"
-    }));
+    let ru_action = settings
+        .actions
+        .get("geosite-category-ru")
+        .copied()
+        .unwrap_or(Off);
+    let ru_suffixes = ["ru", "su", "xn--p1ai"];
+    match ru_action {
+        Direct => {
+            result.route.push(json!({
+                "domain_suffix": ru_suffixes,
+                "action": "route",
+                "outbound": "direct"
+            }));
+            result.dns.push(json!({
+                "domain_suffix": ru_suffixes,
+                "action": "route",
+                "server": "local"
+            }));
+        }
+        Block => {
+            result.route.push(json!({
+                "domain_suffix": ru_suffixes,
+                "action": "reject"
+            }));
+            result.dns.push(json!({
+                "domain_suffix": ru_suffixes,
+                "action": "reject"
+            }));
+        }
+        Proxy => {
+            result.route.push(json!({
+                "domain_suffix": ru_suffixes,
+                "action": "route",
+                "outbound": "proxy"
+            }));
+            result.dns.push(json!({
+                "domain_suffix": ru_suffixes,
+                "action": "route",
+                "server": "remote"
+            }));
+        }
+        Off => {}
+    }
 
     for kind in [Geosite, Geoip] {
         let group = RULES.iter().filter(|rule| rule.kind == kind);
@@ -290,5 +304,12 @@ pub fn build(settings: &RoutingSettings) -> RoutingRules {
 }
 
 fn active(settings: &RoutingSettings, rule: &Rule) -> RoutingAction {
-    settings.actions.get(&rule.id()).copied().unwrap_or(Off)
+    if matches!(rule.id, "legiz-inside-ru" | "geoip-ru") {
+        if let Some(&ru) = settings.actions.get("geosite-category-ru") {
+            if ru != Off {
+                return ru;
+            }
+        }
+    }
+    settings.actions.get(rule.id).copied().unwrap_or(Off)
 }

@@ -1056,7 +1056,7 @@ dependencies = [
 
 [[package]]
 name = "geeza"
-version = "0.1.0-alpha"
+version = "0.1.2-alpha"
 dependencies = [
  "base64 0.22.1",
  "chrono",

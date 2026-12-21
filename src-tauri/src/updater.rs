@@ -128,6 +128,39 @@ fn pick_windows_installer(assets: &[serde_json::Value]) -> Option<(String, Strin
 }
 
 #[tauri::command]
+pub fn show_update_notification(title: String, body: String) -> Result<(), AppMessage> {
+    #[cfg(windows)]
+    {
+        let title_esc = title.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('\'', "''");
+        let body_esc = body.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('\'', "''");
+        let script = format!(
+            "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null; \
+             [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null; \
+             $xml = New-Object Windows.Data.Xml.Dom.XmlDocument; \
+             $xml.LoadXml('<toast><visual><binding template=\"ToastGeneric\"><text>{title_esc}</text><text>{body_esc}</text></binding></visual></toast>'); \
+             $toast = [Windows.UI.Notifications.ToastNotification]::new($xml); \
+             [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('GEEZA').Show($toast)"
+        );
+        let _ = crate::win_sys::hidden_command("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                &script,
+            ])
+            .spawn();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (title, body);
+    }
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn check_app_update() -> Result<AppUpdateInfo, AppMessage> {
     let client = http_client(15)?;
     let resp = client

@@ -57,6 +57,7 @@ export interface AppConfig {
   subscriptions: VpnSubscription[];
   routing: RoutingSettings;
   onboardingCompleted: boolean;
+  killSwitch: boolean;
 }
 
 export interface EngineUpdateInfo {

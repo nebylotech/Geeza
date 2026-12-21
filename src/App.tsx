@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api } from "./api";
 import { getDict, translateError, type Lang } from "./i18n";
@@ -58,6 +58,7 @@ export default function App() {
   const [updateProgress, setUpdateProgress] = useState<AppUpdateProgress | null>(null);
   const [installingUpdate, setInstallingUpdate] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
+  const notifiedVersionRef = useRef<string | null>(null);
 
   const [hideHosts, setHideHosts] = useState(() => readBoolStorage("geeza_hide_hosts"));
   const [sortByPing, setSortByPing] = useState(() => readBoolStorage("geeza_sort_ping", true));
@@ -160,19 +161,31 @@ export default function App() {
     const u4 = listen<AppUpdateProgress>("app-update-progress", (ev) =>
       setUpdateProgress(ev.payload)
     );
-    const timer = window.setTimeout(() => {
+    const checkForUpdates = () => {
       api
         .checkAppUpdate()
         .then((info) => {
-          if (info.updateAvailable) {
+          if (info.updateAvailable && info.latestVersion) {
             setAppUpdate(info);
             setUpdateDismissed(false);
+            if (notifiedVersionRef.current !== info.latestVersion) {
+              notifiedVersionRef.current = info.latestVersion;
+              api
+                .showUpdateNotification(
+                  t.updateToastTitle,
+                  t.updateToastBody.replace("{version}", `v${info.latestVersion}`)
+                )
+                .catch(() => {});
+            }
           }
         })
         .catch(() => {});
-    }, 3000);
+    };
+    const timer = window.setTimeout(checkForUpdates, 3000);
+    const interval = window.setInterval(checkForUpdates, 10 * 60 * 1000);
     return () => {
       window.clearTimeout(timer);
+      window.clearInterval(interval);
       u1.then((f) => f());
       u2.then((f) => f());
       u3.then((f) => f());
@@ -524,6 +537,7 @@ export default function App() {
         mode={status.mode}
         connectedSince={status.mode === "switching" || status.vpnPaused ? null : status.connectedSince}
         isAdmin={status.isAdmin}
+        hasUpdate={Boolean(appUpdate?.updateAvailable)}
         onRelaunchAdmin={() => api.relaunchAsAdmin().catch((e) => notifyError(e))}
         onOpenSettings={() => setSheet("settings")}
       />
@@ -538,6 +552,7 @@ export default function App() {
             error={updateError}
             accentClassName={modeTheme(stableMode).primary}
             onInstall={() => void handleInstallUpdate()}
+            onOpenDetails={() => setSheet("settings")}
             onDismiss={() => setUpdateDismissed(true)}
           />
         )}
@@ -618,6 +633,11 @@ export default function App() {
               onConfigChange={setConfig}
               onStatusChange={setStatus}
               onError={notifyError}
+              appUpdate={appUpdate}
+              updateProgress={updateProgress}
+              installingUpdate={installingUpdate}
+              updateError={updateError}
+              onInstallUpdate={() => void handleInstallUpdate()}
               onUpdateFound={(info) => {
                 setAppUpdate(info);
                 setUpdateDismissed(false);

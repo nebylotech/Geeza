@@ -377,14 +377,31 @@ pub fn generate_sing_box_config(
 ) -> Result<String, AppMessage> {
     let outbound = build_sing_box_outbound(profile)?;
 
+    let local_domains = ["localhost", "local", "lan", "home.arpa"];
+    let local_cidrs = [
+        "127.0.0.0/8",
+        "::1/128",
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "169.254.0.0/16",
+    ];
+
     let mut route_rules = vec![
         json!({ "action": "sniff" }),
         json!({ "protocol": "dns", "action": "hijack-dns" }),
-        json!({ "ip_is_private": true, "outbound": "direct" }),
+        json!({ "domain_suffix": local_domains, "action": "route", "outbound": "direct" }),
+        json!({ "ip_is_private": true, "action": "route", "outbound": "direct" }),
+        json!({ "ip_cidr": local_cidrs, "action": "route", "outbound": "direct" }),
+    ];
+
+    let mut dns_rules = vec![
+        json!({ "domain_suffix": local_domains, "action": "route", "server": "local" }),
     ];
 
     let routing = crate::vpn::routing::build(routing_settings);
     route_rules.extend(routing.route);
+    dns_rules.extend(routing.dns);
 
     let mut inbounds = vec![json!({
         "type": "mixed",
@@ -400,10 +417,10 @@ pub fn generate_sing_box_config(
                 "type": "tun",
                 "tag": "tun-in",
                 "interface_name": "GEEZA-TUN",
-                "address": ["172.19.0.1/30", "fdfe:dcba:9876::1/126"],
+                "address": ["172.19.0.1/30"],
                 "auto_route": true,
                 "strict_route": true,
-                "route_exclude_address": ["127.0.0.0/8", "::1/128"],
+                "route_exclude_address": local_cidrs,
                 "stack": "mixed"
             }),
         );
@@ -412,8 +429,7 @@ pub fn generate_sing_box_config(
     let mut config = json!({
         "log": {
             "level": "info",
-            "timestamp": true,
-            "disable_color": true
+            "timestamp": true
         },
         "dns": {
             "servers": [
@@ -428,6 +444,7 @@ pub fn generate_sing_box_config(
                     "type": "local"
                 }
             ],
+            "strategy": "ipv4_only",
             "final": "remote"
         },
         "inbounds": inbounds,
@@ -454,12 +471,12 @@ pub fn generate_sing_box_config(
 
     if !routing.sets.is_empty() {
         config["route"]["rule_set"] = json!(routing.sets);
-        config["dns"]["rules"] = json!(routing.dns);
         config["experimental"]["cache_file"] = json!({
             "enabled": true,
-            "path": crate::storage::app_data_dir().join("roscomvpn-cache.db")
+            "path": crate::storage::app_data_dir().join("routing-cache.db")
         });
     }
+    config["dns"]["rules"] = json!(dns_rules);
 
     serde_json::to_string_pretty(&config)
         .map_err(|e| AppMessage::new("err.singBoxConfigSerialize").detail(e.to_string()))

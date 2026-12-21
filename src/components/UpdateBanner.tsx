@@ -11,6 +11,7 @@ interface UpdateBannerProps {
   error: string | null;
   accentClassName: string;
   onInstall: () => void;
+  onOpenDetails?: () => void;
   onDismiss: () => void;
 }
 
@@ -22,6 +23,7 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
   error,
   accentClassName,
   onInstall,
+  onOpenDetails,
   onDismiss,
 }) => {
   const versionLabel = update.latestVersion ? `v${update.latestVersion}` : "";
@@ -32,7 +34,10 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
   return (
     <div className="mb-3 rounded-[16px] bg-[#0A84FF]/12 border border-[#0A84FF]/30 px-3.5 py-2.5 motion-colors">
       <div className="flex items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div
+          onClick={onOpenDetails}
+          className={`flex items-center gap-2.5 min-w-0 flex-1 ${onOpenDetails ? "cursor-pointer" : ""}`}
+        >
           <div className="w-7 h-7 rounded-full bg-[#0A84FF]/20 flex items-center justify-center shrink-0">
             {installing ? (
               <Loader2 className="w-3.5 h-3.5 text-[#0A84FF] animate-spin" />

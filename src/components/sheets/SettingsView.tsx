@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import {
+  ArrowDownToLine,
   ChevronRight,
   Languages,
   Loader2,
@@ -11,7 +12,7 @@ import {
 } from "lucide-react";
 import { api } from "../../api";
 import { type Dict, type Lang } from "../../i18n";
-import type { AppConfig, AppMode, AppUpdateInfo, RuntimeStatus } from "../../types";
+import type { AppConfig, AppMode, AppUpdateInfo, AppUpdateProgress, RuntimeStatus } from "../../types";
 import type { ThemePreference } from "../../utils/storage";
 import { FullPageFrame } from "../FullPageFrame";
 import { SegmentedControl } from "../SegmentedControl";
@@ -33,6 +34,11 @@ export const SettingsView: React.FC<{
   onConfigChange: (c: AppConfig) => void;
   onStatusChange: (s: RuntimeStatus) => void;
   onError: (error: unknown) => void;
+  appUpdate?: AppUpdateInfo | null;
+  updateProgress?: AppUpdateProgress | null;
+  installingUpdate?: boolean;
+  updateError?: string | null;
+  onInstallUpdate?: () => void;
   onUpdateFound?: (info: AppUpdateInfo) => void;
   onOpenOnboarding: () => void;
   onClose: () => void;
@@ -50,12 +56,18 @@ export const SettingsView: React.FC<{
   onConfigChange,
   onStatusChange,
   onError,
+  appUpdate = null,
+  updateProgress = null,
+  installingUpdate = false,
+  updateError = null,
+  onInstallUpdate,
   onUpdateFound,
   onOpenOnboarding,
   onClose,
 }) => {
   const [autostartSvc, setAutostartSvc] = useState(config.zapretServiceAutostart);
   const [minTray, setMinTray] = useState(config.minimizeToTray);
+  const [killSwitch, setKillSwitch] = useState(config.killSwitch ?? false);
   const [resetting, setResetting] = useState<null | "stop" | "delete">(null);
   const [savingBehavior, setSavingBehavior] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
@@ -80,20 +92,27 @@ export const SettingsView: React.FC<{
     }
   };
 
-  const updateBehavior = async (patch: { zapretServiceAutostart?: boolean; minimizeToTray?: boolean }) => {
+  const updateBehavior = async (patch: {
+    zapretServiceAutostart?: boolean;
+    minimizeToTray?: boolean;
+    killSwitch?: boolean;
+  }) => {
     if (savingBehavior) return;
     if (patch.zapretServiceAutostart !== undefined) setAutostartSvc(patch.zapretServiceAutostart);
     if (patch.minimizeToTray !== undefined) setMinTray(patch.minimizeToTray);
+    if (patch.killSwitch !== undefined) setKillSwitch(patch.killSwitch);
     setSavingBehavior(true);
     try {
       const updated = await api.updateSettings(patch);
       onConfigChange(updated);
       setAutostartSvc(updated.zapretServiceAutostart);
       setMinTray(updated.minimizeToTray);
+      setKillSwitch(updated.killSwitch ?? false);
       onStatusChange(await api.getStatus());
     } catch (e) {
       setAutostartSvc(config.zapretServiceAutostart);
       setMinTray(config.minimizeToTray);
+      setKillSwitch(config.killSwitch ?? false);
       onError(e);
     } finally {
       setSavingBehavior(false);
@@ -218,6 +237,14 @@ export const SettingsView: React.FC<{
               disabled={savingBehavior}
               onChange={(value) => void updateBehavior({ minimizeToTray: value })}
             />
+            <ToggleRow
+              accentClassName={accent.base}
+              title={t.killSwitch}
+              description={t.killSwitchDesc}
+              checked={killSwitch}
+              disabled={savingBehavior}
+              onChange={(value) => void updateBehavior({ killSwitch: value })}
+            />
             <button
               type="button"
               onClick={onOpenOnboarding}
@@ -248,6 +275,68 @@ export const SettingsView: React.FC<{
           onConfigChange={onConfigChange}
           onStatusChange={onStatusChange}
         />
+
+        <div className="space-y-2">
+          <div className="px-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-white/35">
+            {t.sectionUpdates}
+          </div>
+          <div className="rounded-[20px] bg-white/[0.03] border border-white/[0.07] p-4 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-full bg-[#0A84FF]/15 flex items-center justify-center shrink-0">
+                  {installingUpdate || checkingUpdate ? (
+                    <Loader2 className="w-4 h-4 text-[#0A84FF] animate-spin" />
+                  ) : (
+                    <ArrowDownToLine className="w-4 h-4 text-[#0A84FF]" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[13.5px] font-semibold text-white/95 truncate">
+                    {appUpdate?.updateAvailable && appUpdate.latestVersion
+                      ? t.updateAvailableTitle.replace("{version}", `v${appUpdate.latestVersion}`)
+                      : `${t.updateCurrentVersion}: v0.1.2-alpha`}
+                  </div>
+                  <div className="text-[11.5px] text-white/45 truncate">
+                    {updateError
+                      ? updateError
+                      : installingUpdate && updateProgress?.stage === "installing"
+                        ? t.updateInstalling
+                        : installingUpdate && updateProgress?.stage === "downloading"
+                          ? t.updateDownloading.replace("{percent}", String(updateProgress.percent ?? 0))
+                          : updateCheckNote ?? t.updateAutoCheckHint}
+                  </div>
+                </div>
+              </div>
+              {appUpdate?.updateAvailable && appUpdate.downloadUrl && onInstallUpdate ? (
+                <button
+                  type="button"
+                  onClick={onInstallUpdate}
+                  disabled={installingUpdate}
+                  className={`px-3.5 py-1.5 rounded-full text-[12px] font-semibold transition cursor-pointer disabled:opacity-50 shrink-0 ${accent.primary}`}
+                >
+                  {installingUpdate ? t.updateChecking : t.updateInstall}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void handleCheckUpdate()}
+                  disabled={checkingUpdate}
+                  className="px-3 py-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] text-[12px] font-medium text-white/85 transition cursor-pointer disabled:opacity-50 shrink-0"
+                >
+                  {checkingUpdate ? t.updateChecking : t.updateCheck}
+                </button>
+              )}
+            </div>
+            {installingUpdate && updateProgress?.stage === "downloading" && (
+              <div className="h-1.5 w-full rounded-full bg-white/[0.10] overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-[#0A84FF] transition-all duration-200"
+                  style={{ width: `${Math.max(4, updateProgress.percent ?? 0)}%` }}
+                />
+              </div>
+            )}
+          </div>
+        </div>
 
         <div className="rounded-[20px] bg-[#FF453A]/[0.06] border border-[#FF453A]/20 p-4 space-y-3">
           <div className="flex items-start gap-2.5">
@@ -289,7 +378,7 @@ export const SettingsView: React.FC<{
 
         <div className="flex items-center justify-between gap-2 px-1 pb-2 text-[12px] text-white/30">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="font-mono">GEEZA v0.1.1-alpha</span>
+            <span className="font-mono">GEEZA v0.1.2-alpha</span>
             <button
               type="button"
               onClick={() => void handleCheckUpdate()}

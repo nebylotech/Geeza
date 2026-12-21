@@ -1,6 +1,6 @@
 [package]
 name = "geeza"
-version = "0.1.1-alpha"
+version = "0.1.2-alpha"
 description = "GEEZA — Unified Windows VPN (sing-box) & Zapret Service Controller"
 authors = ["GEEZA"]
 edition = "2021"
