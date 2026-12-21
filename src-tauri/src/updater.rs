@@ -1,0 +1,358 @@
+use crate::i18n::AppMessage;
+use crate::orchestrator::AppState;
+use serde::Serialize;
+use std::fs::File;
+use std::io::Write;
+use std::sync::Arc;
+use std::time::Duration;
+use tauri::{AppHandle, Emitter, State};
+
+const GEEZA_RELEASES_API: &str = "https://api.github.com/repos/nebylotech/geeza/releases";
+const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppUpdateInfo {
+    pub current_version: String,
+    pub latest_version: Option<String>,
+    pub update_available: bool,
+    pub download_url: Option<String>,
+    pub asset_name: Option<String>,
+    pub release_url: Option<String>,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppUpdateProgress {
+    pub stage: String,
+    pub downloaded_bytes: u64,
+    pub total_bytes: Option<u64>,
+    pub percent: Option<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ParsedVersion {
+    major: u64,
+    minor: u64,
+    patch: u64,
+    prerelease: Option<String>,
+}
+
+fn normalize_tag(tag: &str) -> String {
+    tag.trim()
+        .trim_start_matches('v')
+        .trim_start_matches('V')
+        .to_string()
+}
+
+fn parse_version(raw: &str) -> Option<ParsedVersion> {
+    let cleaned = normalize_tag(raw);
+    let (core, pre) = match cleaned.split_once('-') {
+        Some((c, p)) => (c, Some(p.split('+').next().unwrap_or(p).to_string())),
+        None => (cleaned.split('+').next().unwrap_or(&cleaned), None),
+    };
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next().unwrap_or("0").parse().ok()?;
+    let patch = parts.next().unwrap_or("0").parse().ok()?;
+    Some(ParsedVersion {
+        major,
+        minor,
+        patch,
+        prerelease: pre.filter(|s| !s.is_empty()),
+    })
+}
+
+fn is_newer_version(candidate: &str, current: &str) -> bool {
+    let (Some(cand), Some(curr)) = (parse_version(candidate), parse_version(current)) else {
+        return false;
+    };
+    match (cand.major, cand.minor, cand.patch).cmp(&(curr.major, curr.minor, curr.patch)) {
+        std::cmp::Ordering::Greater => return true,
+        std::cmp::Ordering::Less => return false,
+        std::cmp::Ordering::Equal => {}
+    }
+    match (cand.prerelease, curr.prerelease) {
+        (None, Some(_)) => true,
+        (Some(_), None) => false,
+        (None, None) => false,
+        (Some(a), Some(b)) => a.to_lowercase() > b.to_lowercase(),
+    }
+}
+
+fn http_client(timeout_secs: u64) -> Result<reqwest::Client, AppMessage> {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(timeout_secs))
+        .user_agent(format!("GEEZA-Client/{CURRENT_VERSION}"))
+        .build()
+        .map_err(|e| AppMessage::new("err.httpClient").detail(e.to_string()))
+}
+
+fn pick_windows_installer(assets: &[serde_json::Value]) -> Option<(String, String)> {
+    let mut fallback: Option<(String, String)> = None;
+    for asset in assets {
+        let Some(name) = asset["name"].as_str() else {
+            continue;
+        };
+        let Some(url) = asset["browser_download_url"].as_str() else {
+            continue;
+        };
+        let lower = name.to_lowercase();
+        if !lower.ends_with(".exe") {
+            continue;
+        }
+        if lower.contains("setup") || lower.contains("x64") {
+            return Some((name.to_string(), url.to_string()));
+        }
+        if fallback.is_none() {
+            fallback = Some((name.to_string(), url.to_string()));
+        }
+    }
+    fallback
+}
+
+#[tauri::command]
+pub async fn check_app_update() -> Result<AppUpdateInfo, AppMessage> {
+    let client = http_client(15)?;
+    let resp = client
+        .get(GEEZA_RELEASES_API)
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|e| AppMessage::new("err.githubRequest").detail(e.to_string()))?;
+
+    let status = resp.status();
+    let body = resp
+        .text()
+        .await
+        .map_err(|e| AppMessage::new("err.githubRead").detail(e.to_string()))?;
+
+    if status.as_u16() == 404 {
+        return Ok(AppUpdateInfo {
+            current_version: CURRENT_VERSION.to_string(),
+            latest_version: None,
+            update_available: false,
+            download_url: None,
+            asset_name: None,
+            release_url: None,
+            notes: None,
+        });
+    }
+    if !status.is_success() {
+        let preview: String = body.chars().take(220).collect();
+        return Err(AppMessage::new("err.githubApi")
+            .with("status", status.as_u16() as u64)
+            .with("detail", preview));
+    }
+
+    let releases: Vec<serde_json::Value> = serde_json::from_str(&body)
+        .map_err(|e| AppMessage::new("err.githubParse").detail(e.to_string()))?;
+
+    let mut best: Option<(String, &serde_json::Value)> = None;
+    for rel in &releases {
+        if rel["draft"].as_bool().unwrap_or(false) {
+            continue;
+        }
+        let Some(tag) = rel["tag_name"].as_str() else {
+            continue;
+        };
+        let norm = normalize_tag(tag);
+        if parse_version(&norm).is_none() {
+            continue;
+        }
+        let replace = match &best {
+            None => true,
+            Some((best_ver, _)) => is_newer_version(&norm, best_ver),
+        };
+        if replace {
+            best = Some((norm, rel));
+        }
+    }
+
+    let Some((latest_ver, rel)) = best else {
+        return Ok(AppUpdateInfo {
+            current_version: CURRENT_VERSION.to_string(),
+            latest_version: None,
+            update_available: false,
+            download_url: None,
+            asset_name: None,
+            release_url: None,
+            notes: None,
+        });
+    };
+
+    let (asset_name, download_url) = rel["assets"]
+        .as_array()
+        .and_then(|assets| pick_windows_installer(assets))
+        .map(|(n, u)| (Some(n), Some(u)))
+        .unwrap_or((None, None));
+
+    let available = is_newer_version(&latest_ver, CURRENT_VERSION);
+
+    Ok(AppUpdateInfo {
+        current_version: CURRENT_VERSION.to_string(),
+        latest_version: Some(latest_ver),
+        update_available: available,
+        download_url,
+        asset_name,
+        release_url: rel["html_url"].as_str().map(str::to_string),
+        notes: rel["body"].as_str().map(str::to_string),
+    })
+}
+
+fn sanitize_filename(input: &str) -> String {
+    input
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '-' || *c == '_')
+        .collect()
+}
+
+#[tauri::command]
+pub async fn download_and_install_update(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    download_url: String,
+    version: String,
+) -> Result<(), AppMessage> {
+    if !download_url.starts_with("https://") {
+        return Err(AppMessage::new("err.updateInvalidUrl"));
+    }
+
+    let safe_ver = sanitize_filename(&version);
+    let temp_installer = std::env::temp_dir().join(format!(
+        "geeza-update-{}.exe",
+        if safe_ver.is_empty() { "latest" } else { &safe_ver }
+    ));
+
+    let client = http_client(300)?;
+    let mut resp = client
+        .get(&download_url)
+        .send()
+        .await
+        .map_err(|e| AppMessage::new("err.updateDownloadFailed").detail(e.to_string()))?;
+
+    if !resp.status().is_success() {
+        return Err(AppMessage::new("err.updateDownloadFailed")
+            .detail(format!("HTTP {}", resp.status().as_u16())));
+    }
+
+    let total_bytes = resp.content_length();
+    let mut downloaded: u64 = 0;
+    let mut last_percent: Option<u8> = None;
+
+    let mut file = File::create(&temp_installer)
+        .map_err(|e| AppMessage::new("err.updateDownloadFailed").detail(e.to_string()))?;
+
+    let _ = app.emit(
+        "app-update-progress",
+        AppUpdateProgress {
+            stage: "downloading".to_string(),
+            downloaded_bytes: 0,
+            total_bytes,
+            percent: total_bytes.map(|_| 0),
+        },
+    );
+
+    let mut header = [0u8; 2];
+    let mut header_filled = 0usize;
+
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| AppMessage::new("err.updateDownloadFailed").detail(e.to_string()))?
+    {
+        if header_filled < 2 {
+            let take = (2 - header_filled).min(chunk.len());
+            header[header_filled..header_filled + take].copy_from_slice(&chunk[..take]);
+            header_filled += take;
+        }
+        file.write_all(&chunk)
+            .map_err(|e| AppMessage::new("err.updateDownloadFailed").detail(e.to_string()))?;
+        downloaded = downloaded.saturating_add(chunk.len() as u64);
+
+        let percent = total_bytes.and_then(|total| {
+            if total > 0 {
+                Some(((downloaded.saturating_mul(100)) / total).min(100) as u8)
+            } else {
+                None
+            }
+        });
+        if percent != last_percent || total_bytes.is_none() {
+            last_percent = percent;
+            let _ = app.emit(
+                "app-update-progress",
+                AppUpdateProgress {
+                    stage: "downloading".to_string(),
+                    downloaded_bytes: downloaded,
+                    total_bytes,
+                    percent,
+                },
+            );
+        }
+    }
+
+    file.flush()
+        .map_err(|e| AppMessage::new("err.updateDownloadFailed").detail(e.to_string()))?;
+    drop(file);
+
+    if downloaded < 100_000 || header != [b'M', b'Z'] {
+        let _ = std::fs::remove_file(&temp_installer);
+        return Err(AppMessage::new("err.updateInvalidInstaller"));
+    }
+
+    let _ = app.emit(
+        "app-update-progress",
+        AppUpdateProgress {
+            stage: "installing".to_string(),
+            downloaded_bytes: downloaded,
+            total_bytes,
+            percent: Some(100),
+        },
+    );
+
+    #[cfg(windows)]
+    {
+        let current_exe = std::env::current_exe()
+            .map_err(|e| AppMessage::new("err.currentExeFailed").detail(e.to_string()))?;
+        let pid = std::process::id();
+
+        let installer_esc = temp_installer.to_string_lossy().replace('\'', "''");
+        let exe_esc = current_exe.to_string_lossy().replace('\'', "''");
+
+        let ps_script = format!(
+            "$pidToWait = {pid}; \
+             for ($i = 0; $i -lt 50; $i++) {{ if (-not (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue)) {{ break }}; Start-Sleep -Milliseconds 300 }}; \
+             Start-Process -FilePath '{installer_esc}' -ArgumentList '/S' -Wait; \
+             if (Test-Path '{exe_esc}') {{ Start-Process -FilePath '{exe_esc}' }}; \
+             Remove-Item -Path '{installer_esc}' -Force -ErrorAction SilentlyContinue"
+        );
+
+        state.cleanup_on_exit().await;
+        crate::win_sys::release_single_instance();
+
+        crate::win_sys::hidden_command("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                &ps_script,
+            ])
+            .spawn()
+            .map_err(|e| AppMessage::new("err.updateInstallFailed").detail(e.to_string()))?;
+
+        app.exit(0);
+    }
+
+    #[cfg(not(windows))]
+    {
+        let _ = (state, temp_installer);
+        return Err(AppMessage::new("err.windowsOnly"));
+    }
+
+    #[allow(unreachable_code)]
+    Ok(())
+}

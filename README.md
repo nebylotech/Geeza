@@ -1,0 +1,53 @@
+# GEEZA
+
+Единый десктопный клиент для Windows на **Tauri / React / Rust**, объединяющий управление **VPN (sing-box)** и **обходом DPI (zapret)** в одном компактном интерфейсе.
+
+> Текущая версия: `0.1.0-alpha`
+
+## Возможности
+
+- **Два режима работы с защитой от конфликтов** — переключение между `VPN` (TUN или системный прокси) и `Zapret` с автоматической остановкой конкурирующей службы и выгрузкой драйвера `WinDivert`.
+- **Управление Zapret** — выбор стратегий `general*.bat`, автоподбор стратегии (Standard / DPI), настройка Game Filter, YouTube WS, IPSet и пользовательских списков.
+- **Управление VPN (`sing-box`)** — импорт подписок и ссылок (`VLESS`, `VMess`, `Trojan`, `Hysteria2`, `Shadowsocks`), проверка пинга, готовые пресеты маршрутизации (включая `roscomvpn`), счётчик трафика.
+- **Темы оформления** — поддержка тёмной, светлой и системной темы Windows (по умолчанию выбирается системная тема с реакцией на её смену).
+- **Автообновление** — проверка новых релизов (включая `-alpha`/`-beta` prerelease) на GitHub с загрузкой, прогресс-баром, тихой установкой и автоматическим перезапуском.
+- **Один экземпляр приложения** — повторный запуск не плодит копии окна, а фокусирует уже открытый экземпляр.
+- **Безопасное хранение конфигурации** — локальный `config.json` шифруется через Windows DPAPI.
+- **Локализация** — русский и английский языки (все строки интерфейса вынесены в `src/locales/ru.ts` и `src/locales/en.ts`).
+
+## Разработка и сборка
+
+Требования: **Node.js**, **Rust / Cargo**, **Windows** (для работы со службами `zapret`, `WinDivert` и DPAPI).
+
+```bash
+# Установка зависимостей фронтенда
+npm install
+
+# Запуск в режиме разработки
+npm run tauri dev
+# или через скрипт:
+dev.bat
+
+# Сборка NSIS-установщика
+npm run tauri build
+# или через скрипт:
+build-installer.bat
+```
+
+## Благодарности и сторонние компоненты (Third-Party & Acknowledgements)
+
+GEEZA является независимым приложением-оболочкой (GUI) и **не аффилирован** с авторами перечисленных ниже проектов. Внешние движки и списки правил не встраиваются в исходный код GEEZA и загружаются напрямую из официальных репозиториев:
+
+- **[sing-box](https://github.com/SagerNet/sing-box)** by SagerNet — лицензия [GPL-3.0](https://github.com/SagerNet/sing-box/blob/main/LICENSE). Используется как отдельный внешний процесс для VPN (TUN / системный прокси). Название `sing-box` принадлежит его авторам; GEEZA не является официальным клиентом sing-box.
+- **[zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube)** by Flowseal — лицензия [MIT](https://github.com/Flowseal/zapret-discord-youtube/blob/main/LICENSE.txt). Стратегии, скрипты и сборка для Windows.
+- **[zapret](https://github.com/bol-van/zapret)** by bol-van — лицензия [MIT](https://github.com/bol-van/zapret/blob/master/LICENSE.txt). Ядро обхода DPI (`winws2.exe`).
+- **[WinDivert](https://github.com/basil00/WinDivert)** by basil00 — двойная лицензия [LGPL-3.0 / GPL-2.0](https://github.com/basil00/WinDivert/blob/master/LICENSE). Драйвер перехвата пакетов Windows, распространяется в составе сборки zapret.
+- **[Cygwin (`cygwin1.dll`)](https://www.cygwin.com/)** — лицензия LGPL-3.0 (with linking exception). Поставляется в составе сборки zapret для Windows.
+- **[roscomvpn-geosite](https://github.com/hydraponique/roscomvpn-geosite)** и **[roscomvpn-geoip](https://github.com/hydraponique/roscomvpn-geoip)** by hydraponique — лицензия MIT. Наборы правил маршрутизации.
+- **[Medeo Font](https://github.com/DNFDEVS/medeo-font)** by DNF Studio — лицензия [SIL Open Font License 1.1](https://github.com/DNFDEVS/medeo-font/blob/main/LICENSE).
+- **[Lucide Icons](https://lucide.dev/)** — лицензия ISC.
+- **[Tauri](https://tauri.app/)**, **React**, **Tailwind CSS**, **Vite**, **Tokio**, **Reqwest**, **Serde** и другие open-source библиотеки (лицензии MIT / Apache-2.0).
+
+## Отказ от ответственности (Disclaimer)
+
+Программа предоставляется «как есть» (AS IS), без каких-либо гарантий. Пользователь самостоятельно несёт ответственность за соблюдение законов своей страны и условий использования сторонних сервисов.

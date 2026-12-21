@@ -1,0 +1,425 @@
+use crate::i18n::AppMessage;
+use crate::models::AppMode;
+use crate::orchestrator::AppState;
+use crate::storage::{app_data_dir, resolve_sing_box_path};
+use crate::win_sys::hidden_command;
+use crate::zapret::detect_zapret_binary;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::io::Read;
+use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+use tauri::{AppHandle, State};
+
+const ZAPRET_REPO_API: &str =
+    "https://api.github.com/repos/Flowseal/zapret-discord-youtube/releases/latest";
+const SING_BOX_REPO_API: &str =
+    "https://api.github.com/repos/SagerNet/sing-box/releases/latest";
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineUpdateInfo {
+    pub installed: bool,
+    pub installed_version: Option<String>,
+    pub latest_version: Option<String>,
+    pub update_available: bool,
+    pub error: Option<AppMessage>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineUpdates {
+    pub zapret: EngineUpdateInfo,
+    pub sing_box: EngineUpdateInfo,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct EngineVersions {
+    zapret: Option<String>,
+    sing_box: Option<String>,
+}
+
+pub fn normalize_version(tag: &str) -> String {
+    tag.trim()
+        .trim_start_matches('v')
+        .trim_start_matches('V')
+        .to_string()
+}
+
+fn versions_path() -> PathBuf {
+    app_data_dir().join("engine-versions.json")
+}
+
+fn load_versions() -> EngineVersions {
+    fs::read_to_string(versions_path())
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
+
+fn save_versions(versions: &EngineVersions) {
+    if let Ok(json) = serde_json::to_string_pretty(versions) {
+        let _ = fs::write(versions_path(), json);
+    }
+}
+
+pub fn record_zapret_version(tag: &str) {
+    let mut versions = load_versions();
+    versions.zapret = Some(normalize_version(tag));
+    save_versions(&versions);
+}
+
+pub fn record_sing_box_version(tag: &str) {
+    let mut versions = load_versions();
+    versions.sing_box = Some(normalize_version(tag));
+    save_versions(&versions);
+}
+
+fn http_client(timeout_secs: u64) -> Result<reqwest::Client, AppMessage> {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(timeout_secs))
+        .user_agent("GEEZA-Client/0.1")
+        .build()
+        .map_err(|e| AppMessage::new("err.httpClient").detail(e.to_string()))
+}
+
+async fn fetch_latest_release(
+    client: &reqwest::Client,
+    api_url: &str,
+) -> Result<serde_json::Value, AppMessage> {
+    let resp = client
+        .get(api_url)
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|e| AppMessage::new("err.githubRequest").detail(e.to_string()))?;
+    let status = resp.status();
+    let body = resp
+        .text()
+        .await
+        .map_err(|e| AppMessage::new("err.githubRead").detail(e.to_string()))?;
+    if !status.is_success() {
+        let preview: String = body.chars().take(220).collect();
+        return Err(AppMessage::new("err.githubApi")
+            .with("status", status.as_u16() as u64)
+            .with("detail", preview));
+    }
+    serde_json::from_str(&body)
+        .map_err(|e| AppMessage::new("err.githubParse").detail(e.to_string()))
+}
+
+async fn fetch_zapret_release(
+    client: &reqwest::Client,
+) -> Result<(String, String), AppMessage> {
+    let release = fetch_latest_release(client, ZAPRET_REPO_API).await?;
+    let raw_tag = release["tag_name"]
+        .as_str()
+        .ok_or_else(|| AppMessage::new("err.zapretNoTag"))?;
+    let tag = normalize_version(raw_tag);
+    let assets = release["assets"]
+        .as_array()
+        .ok_or_else(|| AppMessage::new("err.zapretNoAssets"))?;
+    let asset = assets
+        .iter()
+        .find(|a| {
+            a["name"]
+                .as_str()
+                .unwrap_or("")
+                .to_lowercase()
+                .ends_with(".zip")
+        })
+        .ok_or_else(|| AppMessage::new("err.zapretNoZip"))?;
+    let url = asset["browser_download_url"]
+        .as_str()
+        .ok_or_else(|| AppMessage::new("err.zapretNoUrl"))?
+        .to_string();
+    Ok((tag, url))
+}
+
+async fn fetch_latest_sing_box_tag(
+    client: &reqwest::Client,
+) -> Result<String, AppMessage> {
+    let release = fetch_latest_release(client, SING_BOX_REPO_API).await?;
+    let raw_tag = release["tag_name"]
+        .as_str()
+        .ok_or_else(|| AppMessage::new("err.singBoxNoTag"))?;
+    Ok(normalize_version(raw_tag))
+}
+
+fn read_sing_box_version(path: &Path) -> Option<String> {
+    if !path.is_file() {
+        return None;
+    }
+    let out = hidden_command(&path.to_string_lossy())
+        .arg("version")
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let first = text.lines().next().unwrap_or("");
+    let version = normalize_version(first.split_whitespace().last().unwrap_or(""));
+    if version.is_empty() || version.eq_ignore_ascii_case("version") {
+        None
+    } else {
+        Some(version)
+    }
+}
+
+fn build_engine_info(
+    installed: bool,
+    installed_version: Option<String>,
+    latest: Result<String, AppMessage>,
+) -> EngineUpdateInfo {
+    match latest {
+        Ok(latest) => {
+            let update_available = installed && installed_version.as_deref() != Some(latest.as_str());
+            EngineUpdateInfo {
+                installed,
+                installed_version,
+                latest_version: Some(latest),
+                update_available,
+                error: None,
+            }
+        }
+        Err(e) => EngineUpdateInfo {
+            installed,
+            installed_version,
+            latest_version: None,
+            update_available: false,
+            error: Some(e),
+        },
+    }
+}
+
+#[tauri::command]
+pub async fn check_engine_updates(
+    state: State<'_, Arc<AppState>>,
+) -> Result<EngineUpdates, AppMessage> {
+    let cfg = state.config.lock().unwrap().clone();
+    let versions = load_versions();
+
+    let zapret_installed = detect_zapret_binary(&cfg.zapret_dir).is_some();
+    let sing_box_path = resolve_sing_box_path(&cfg);
+    let sing_box_installed = sing_box_path.is_file();
+
+    let zapret_installed_version = if zapret_installed {
+        versions.zapret.clone()
+    } else {
+        None
+    };
+    let sing_box_installed_version = if sing_box_installed {
+        read_sing_box_version(&sing_box_path).or_else(|| versions.sing_box.clone())
+    } else {
+        None
+    };
+
+    let client = match http_client(20) {
+        Ok(c) => c,
+        Err(e) => {
+            return Ok(EngineUpdates {
+                zapret: build_engine_info(
+                    zapret_installed,
+                    zapret_installed_version,
+                    Err(e.clone()),
+                ),
+                sing_box: build_engine_info(
+                    sing_box_installed,
+                    sing_box_installed_version,
+                    Err(e),
+                ),
+            });
+        }
+    };
+
+    let (zapret_res, sing_box_res) = tokio::join!(
+        fetch_zapret_release(&client),
+        fetch_latest_sing_box_tag(&client)
+    );
+
+    Ok(EngineUpdates {
+        zapret: build_engine_info(
+            zapret_installed,
+            zapret_installed_version,
+            zapret_res.map(|(tag, _)| tag),
+        ),
+        sing_box: build_engine_info(
+            sing_box_installed,
+            sing_box_installed_version,
+            sing_box_res,
+        ),
+    })
+}
+
+fn should_preserve_existing(relative: &str, target: &Path) -> bool {
+    if !target.exists() {
+        return false;
+    }
+    if relative.starts_with("lists/") {
+        return true;
+    }
+    if relative.starts_with("utils/") {
+        return relative.ends_with(".enabled")
+            || relative == "utils/targets.txt"
+            || relative.starts_with("utils/test results");
+    }
+    false
+}
+
+fn extract_zapret_zip(bytes: &[u8], dest: &Path) -> Result<(), AppMessage> {
+    fs::create_dir_all(dest).map_err(|e| {
+        AppMessage::new("err.createDir")
+            .with("path", dest.display().to_string())
+            .detail(e.to_string())
+    })?;
+
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes))
+        .map_err(|e| AppMessage::new("err.zapretOpenArchive").detail(e.to_string()))?;
+
+    let mut root: Option<String> = None;
+    let mut uniform_root = true;
+    for i in 0..archive.len() {
+        let entry = archive
+            .by_index(i)
+            .map_err(|e| AppMessage::new("err.zipRead").detail(e.to_string()))?;
+        let raw = entry
+            .name()
+            .replace('\\', "/")
+            .trim_start_matches("./")
+            .trim_start_matches('/')
+            .to_string();
+        if raw.is_empty() {
+            continue;
+        }
+        let (seg, has_slash) = match raw.find('/') {
+            Some(idx) => (raw[..idx].to_string(), true),
+            None => (raw.clone(), false),
+        };
+        if !has_slash {
+            uniform_root = false;
+        }
+        match &root {
+            None => root = Some(seg),
+            Some(existing) if existing != &seg => uniform_root = false,
+            _ => {}
+        }
+    }
+    let root_prefix = if uniform_root {
+        root.map(|r| format!("{r}/")).unwrap_or_default()
+    } else {
+        String::new()
+    };
+
+    let mut extracted = 0usize;
+    for i in 0..archive.len() {
+        let mut entry = archive
+            .by_index(i)
+            .map_err(|e| AppMessage::new("err.zipRead").detail(e.to_string()))?;
+        if entry.is_dir() {
+            continue;
+        }
+        let raw = entry
+            .name()
+            .replace('\\', "/")
+            .trim_start_matches("./")
+            .trim_start_matches('/')
+            .to_string();
+        let relative = raw.strip_prefix(&root_prefix).unwrap_or(&raw);
+        if relative.is_empty() {
+            continue;
+        }
+        let rel_path = Path::new(relative);
+        if rel_path.components().any(|c| {
+            matches!(
+                c,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        }) {
+            continue;
+        }
+        let target = dest.join(rel_path);
+        if should_preserve_existing(relative, &target) {
+            continue;
+        }
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent).map_err(|e| {
+                AppMessage::new("err.createDir")
+                    .with("path", parent.display().to_string())
+                    .detail(e.to_string())
+            })?;
+        }
+        let mut buf = Vec::new();
+        entry
+            .read_to_end(&mut buf)
+            .map_err(|e| AppMessage::new("err.zapretExtract")
+                .with("name", relative.to_string())
+                .detail(e.to_string()))?;
+        fs::write(&target, &buf).map_err(|e| {
+            AppMessage::new("err.writeFile")
+                .with("path", target.display().to_string())
+                .detail(e.to_string())
+        })?;
+        extracted += 1;
+    }
+
+    if extracted == 0 {
+        return Err(AppMessage::new("err.zapretEmptyArchive"));
+    }
+    Ok(())
+}
+
+async fn download_zapret_archive(dest: &str) -> Result<String, AppMessage> {
+    let client = http_client(180)?;
+    let (tag, zip_url) = fetch_zapret_release(&client).await?;
+    let resp = client
+        .get(&zip_url)
+        .send()
+        .await
+        .map_err(|e| AppMessage::new("err.zapretDownload").detail(e.to_string()))?;
+    let status = resp.status();
+    if !status.is_success() {
+        return Err(
+            AppMessage::new("err.zapretHttp").with("status", status.as_u16() as u64),
+        );
+    }
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| AppMessage::new("err.zapretArchiveLoad").detail(e.to_string()))?;
+    extract_zapret_zip(&bytes, Path::new(dest))?;
+    if detect_zapret_binary(dest).is_none() {
+        return Err(AppMessage::new("err.zapretBinaryMissing").with("dir", dest.to_string()));
+    }
+    record_zapret_version(&tag);
+    Ok(tag)
+}
+
+#[tauri::command]
+pub async fn download_zapret_binary(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<String, AppMessage> {
+    let dir = state.config.lock().unwrap().zapret_dir.clone();
+    if *state.mode.lock().unwrap() == AppMode::Zapret {
+        let _ = state.switch_mode(&app, AppMode::Off).await;
+    }
+    state.push_log(
+        Some(&app),
+        "engines",
+        "info",
+        AppMessage::new("log.downloadingZapret"),
+    );
+    let tag = download_zapret_archive(&dir).await?;
+    state.push_log(
+        Some(&app),
+        "engines",
+        "success",
+        AppMessage::new("log.zapretInstalled")
+            .with("tag", tag.clone())
+            .with("dir", dir),
+    );
+    state.emit_status(&app);
+    Ok(tag)
+}
