@@ -12,6 +12,36 @@ pub fn app_data_dir() -> PathBuf {
     dir
 }
 
+pub fn log_file_path() -> PathBuf {
+    let dir = app_data_dir().join("logs");
+    let _ = fs::create_dir_all(&dir);
+    dir.join("geeza.log")
+}
+
+pub fn append_log_line(source: &str, level: &str, text: &str) {
+    use std::io::Write;
+    use std::sync::{Mutex, OnceLock};
+
+    const MAX_LOG_BYTES: u64 = 2 * 1024 * 1024;
+    static LOG_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    let _guard = LOG_LOCK.get_or_init(|| Mutex::new(())).lock().unwrap_or_else(|e| e.into_inner());
+
+    let path = log_file_path();
+    if let Ok(meta) = fs::metadata(&path) {
+        if meta.len() >= MAX_LOG_BYTES {
+            let old = path.with_file_name("geeza.log.old");
+            let _ = fs::remove_file(&old);
+            let _ = fs::rename(&path, &old);
+        }
+    }
+
+    let ts = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
+    let clean = text.replace('\r', " ").replace('\n', " | ");
+    if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = writeln!(file, "[{ts}] [{source}] [{level}] {clean}");
+    }
+}
+
 pub fn app_bin_dir() -> PathBuf {
     let dir = app_data_dir().join("bin");
     let _ = fs::create_dir_all(&dir);

@@ -222,6 +222,8 @@ impl AppState {
     }
 
     pub fn push_log(&self, app: Option<&AppHandle>, source: &str, level: &str, message: AppMessage) {
+        let log_text = serde_json::to_string(&message).unwrap_or_else(|_| message.code.clone());
+        crate::storage::append_log_line(source, level, &log_text);
         let entry = LogEntry {
             timestamp: Local::now().format("%H:%M:%S").to_string(),
             source: source.to_string(),

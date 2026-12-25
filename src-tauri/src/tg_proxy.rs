@@ -209,33 +209,40 @@ fn dc_ws_urls(dc_id: i16) -> Vec<String> {
     if dc_id < 0 {
         vec![
             format!("wss://kws{dc}-1.web.telegram.org/apiws"),
+            format!("wss://zws{dc}-1.web.telegram.org/apiws"),
             format!("wss://kws{dc}.web.telegram.org/apiws"),
+            format!("wss://zws{dc}.web.telegram.org/apiws"),
         ]
     } else {
         vec![
             format!("wss://kws{dc}.web.telegram.org/apiws"),
+            format!("wss://zws{dc}.web.telegram.org/apiws"),
             format!("wss://kws{dc}-1.web.telegram.org/apiws"),
+            format!("wss://zws{dc}-1.web.telegram.org/apiws"),
         ]
     }
 }
 
-fn dc_tcp_addr(dc_id: i16) -> &'static str {
+fn dc_tcp_addrs(dc_id: i16) -> &'static [&'static str] {
     match dc_id.unsigned_abs() {
-        1 => "149.154.175.50:443",
-        2 => "149.154.167.51:443",
-        3 => "149.154.175.100:443",
-        4 => "149.154.167.91:443",
-        5 => "91.108.56.130:443",
-        _ => "149.154.167.51:443",
+        1 => &["149.154.175.50:443", "149.154.175.53:443"],
+        2 => &["149.154.167.51:443", "149.154.167.50:443", "149.154.167.41:443"],
+        3 => &["149.154.175.100:443"],
+        4 => &["149.154.167.220:443", "149.154.167.91:443", "149.154.167.92:443"],
+        5 => &["91.108.56.130:443", "91.108.56.100:443"],
+        _ => &["149.154.167.51:443", "149.154.167.220:443"],
     }
 }
+
+const IO_TIMEOUT: Duration = Duration::from_secs(20);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const BUF_SIZE: usize = 64 * 1024;
 
 async fn handle_client(mut client: TcpStream, secret: [u8; 16]) {
     let mut init = [0u8; 64];
     if tokio::time::timeout(Duration::from_secs(10), client.read_exact(&mut init))
         .await
         .is_err()
-        || init.len() != 64
     {
         return;
     }
@@ -264,11 +271,25 @@ async fn handle_client(mut client: TcpStream, secret: [u8; 16]) {
     }
 
     let dc_id = i16::from_le_bytes([dec[60], dec[61]]);
-    let (relay_init, mut relay_tx, mut relay_rx) = build_relay_init(proto_tag, dc_id);
+    let (mut cli_rx, mut cli_tx) = client.split();
+    let mut buf = vec![0u8; BUF_SIZE];
 
-    // Try WebSocket endpoints first (tg-ws-proxy style).
+    // Buffer the first client chunk once so we can safely retry another WS/TCP
+    // endpoint if the first WS drops right after handshake (common for media DCs).
+    let mut pending_first_plain: Option<Vec<u8>> = None;
+    let first_read = tokio::time::timeout(Duration::from_secs(3), cli_rx.read(&mut buf)).await;
+    if let Ok(Ok(n)) = first_read {
+        if n == 0 {
+            return;
+        }
+        let mut first = buf[..n].to_vec();
+        client_rx.apply_keystream(&mut first);
+        pending_first_plain = Some(first);
+    }
+
+    // Try WebSocket endpoints first (kws / zws, media-aware ordering).
     for url in dc_ws_urls(dc_id) {
-        let Ok(mut req) = url.into_client_request() else {
+        let Ok(mut req) = url.as_str().into_client_request() else {
             continue;
         };
         req.headers_mut()
@@ -277,19 +298,88 @@ async fn handle_client(mut client: TcpStream, secret: [u8; 16]) {
             .insert("Origin", HeaderValue::from_static("https://web.telegram.org"));
 
         let Ok(Ok((ws, _))) =
-            tokio::time::timeout(Duration::from_secs(6), tokio_tungstenite::connect_async(req))
-                .await
+            tokio::time::timeout(CONNECT_TIMEOUT, tokio_tungstenite::connect_async(req)).await
         else {
+            crate::storage::append_log_line(
+                "tg-proxy",
+                "warn",
+                &format!("dc={dc_id} ws connect failed: {url}"),
+            );
             continue;
         };
 
+        let (relay_init, mut relay_tx, mut relay_rx) = build_relay_init(proto_tag, dc_id);
         let (mut ws_tx, mut ws_rx) = ws.split();
-        if ws_tx.send(Message::Binary(relay_init.to_vec().into())).await.is_err() {
+
+        if tokio::time::timeout(
+            IO_TIMEOUT,
+            ws_tx.send(Message::Binary(relay_init.to_vec().into())),
+        )
+        .await
+        .is_err()
+        {
             continue;
         }
 
-        let (mut cli_rx, mut cli_tx) = client.split();
-        let mut buf = vec![0u8; 16 * 1024];
+        if let Some(ref plain) = pending_first_plain {
+            let mut enc = plain.clone();
+            relay_tx.apply_keystream(&mut enc);
+            if tokio::time::timeout(IO_TIMEOUT, ws_tx.send(Message::Binary(enc.into())))
+                .await
+                .is_err()
+            {
+                continue;
+            }
+        }
+
+        // Wait briefly for the first server response; if the WS immediately closes
+        // without replying, fall through to the next WS endpoint / TCP fallback.
+        let first_srv = tokio::time::timeout(Duration::from_secs(4), async {
+            while let Some(msg) = ws_rx.next().await {
+                match msg {
+                    Ok(Message::Binary(data)) => return Some(data),
+                    Ok(Message::Ping(_)) | Ok(Message::Pong(_)) => continue,
+                    _ => return None,
+                }
+            }
+            None
+        })
+        .await;
+
+        match first_srv {
+            Ok(Some(data)) => {
+                let mut chunk = data.to_vec();
+                relay_rx.apply_keystream(&mut chunk);
+                client_tx.apply_keystream(&mut chunk);
+                if tokio::time::timeout(IO_TIMEOUT, cli_tx.write_all(&chunk))
+                    .await
+                    .is_err()
+                {
+                    let _ = ws_tx.close().await;
+                    return;
+                }
+            }
+            Ok(None) => {
+                crate::storage::append_log_line(
+                    "tg-proxy",
+                    "warn",
+                    &format!("dc={dc_id} ws closed before first reply: {url}"),
+                );
+                let _ = ws_tx.close().await;
+                continue;
+            }
+            Err(_) => {
+                if pending_first_plain.is_some() {
+                    crate::storage::append_log_line(
+                        "tg-proxy",
+                        "warn",
+                        &format!("dc={dc_id} ws first reply timeout: {url}"),
+                    );
+                    let _ = ws_tx.close().await;
+                    continue;
+                }
+            }
+        }
 
         loop {
             tokio::select! {
@@ -300,7 +390,10 @@ async fn handle_client(mut client: TcpStream, secret: [u8; 16]) {
                             let mut chunk = buf[..read].to_vec();
                             client_rx.apply_keystream(&mut chunk);
                             relay_tx.apply_keystream(&mut chunk);
-                            if ws_tx.send(Message::Binary(chunk.into())).await.is_err() {
+                            if tokio::time::timeout(IO_TIMEOUT, ws_tx.send(Message::Binary(chunk.into())))
+                                .await
+                                .is_err()
+                            {
                                 break;
                             }
                         }
@@ -312,7 +405,10 @@ async fn handle_client(mut client: TcpStream, secret: [u8; 16]) {
                             let mut chunk = data.to_vec();
                             relay_rx.apply_keystream(&mut chunk);
                             client_tx.apply_keystream(&mut chunk);
-                            if cli_tx.write_all(&chunk).await.is_err() {
+                            if tokio::time::timeout(IO_TIMEOUT, cli_tx.write_all(&chunk))
+                                .await
+                                .is_err()
+                            {
                                 break;
                             }
                         }
@@ -322,55 +418,82 @@ async fn handle_client(mut client: TcpStream, secret: [u8; 16]) {
                 }
             }
         }
+        let _ = ws_tx.close().await;
         return;
     }
 
-    // Fallback to direct TCP DC connection.
-    let addr = dc_tcp_addr(dc_id);
-    let Ok(Ok(mut upstream)) =
-        tokio::time::timeout(Duration::from_secs(6), TcpStream::connect(addr)).await
-    else {
-        return;
-    };
-    let _ = upstream.set_nodelay(true);
-    if upstream.write_all(&relay_init).await.is_err() {
-        return;
-    }
+    // Fallback to direct TCP DC connections.
+    crate::storage::append_log_line(
+        "tg-proxy",
+        "info",
+        &format!("dc={dc_id} falling back to direct TCP"),
+    );
+    for addr in dc_tcp_addrs(dc_id) {
+        let Ok(Ok(mut upstream)) =
+            tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(*addr)).await
+        else {
+            continue;
+        };
+        let _ = upstream.set_nodelay(true);
+        let (relay_init, mut relay_tx, mut relay_rx) = build_relay_init(proto_tag, dc_id);
 
-    let (mut cli_rx, mut cli_tx) = client.split();
-    let (mut up_rx, mut up_tx) = upstream.split();
-    let mut cbuf = vec![0u8; 16 * 1024];
-    let mut ubuf = vec![0u8; 16 * 1024];
+        if tokio::time::timeout(IO_TIMEOUT, upstream.write_all(&relay_init))
+            .await
+            .is_err()
+        {
+            continue;
+        }
+        if let Some(ref plain) = pending_first_plain {
+            let mut enc = plain.clone();
+            relay_tx.apply_keystream(&mut enc);
+            if tokio::time::timeout(IO_TIMEOUT, upstream.write_all(&enc))
+                .await
+                .is_err()
+            {
+                continue;
+            }
+        }
 
-    loop {
-        tokio::select! {
-            n = cli_rx.read(&mut cbuf) => {
-                match n {
-                    Ok(0) | Err(_) => break,
-                    Ok(read) => {
-                        let data = &mut cbuf[..read];
-                        client_rx.apply_keystream(data);
-                        relay_tx.apply_keystream(data);
-                        if up_tx.write_all(data).await.is_err() {
-                            break;
+        let (mut up_rx, mut up_tx) = upstream.split();
+        let mut ubuf = vec![0u8; BUF_SIZE];
+
+        loop {
+            tokio::select! {
+                n = cli_rx.read(&mut buf) => {
+                    match n {
+                        Ok(0) | Err(_) => break,
+                        Ok(read) => {
+                            let data = &mut buf[..read];
+                            client_rx.apply_keystream(data);
+                            relay_tx.apply_keystream(data);
+                            if tokio::time::timeout(IO_TIMEOUT, up_tx.write_all(data))
+                                .await
+                                .is_err()
+                            {
+                                break;
+                            }
                         }
                     }
                 }
-            }
-            n = up_rx.read(&mut ubuf) => {
-                match n {
-                    Ok(0) | Err(_) => break,
-                    Ok(read) => {
-                        let data = &mut ubuf[..read];
-                        relay_rx.apply_keystream(data);
-                        client_tx.apply_keystream(data);
-                        if cli_tx.write_all(data).await.is_err() {
-                            break;
+                n = up_rx.read(&mut ubuf) => {
+                    match n {
+                        Ok(0) | Err(_) => break,
+                        Ok(read) => {
+                            let data = &mut ubuf[..read];
+                            relay_rx.apply_keystream(data);
+                            client_tx.apply_keystream(data);
+                            if tokio::time::timeout(IO_TIMEOUT, cli_tx.write_all(data))
+                                .await
+                                .is_err()
+                            {
+                                break;
+                            }
                         }
                     }
                 }
             }
         }
+        return;
     }
 }
 
