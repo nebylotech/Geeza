@@ -33,6 +33,7 @@ pub fn update_settings(
     minimize_to_tray: Option<bool>,
     onboarding_completed: Option<bool>,
     kill_switch: Option<bool>,
+    app_autostart: Option<bool>,
 ) -> Result<AppConfig, AppMessage> {
     let mut current = state.config.lock().unwrap();
     let mut cfg = current.clone();
@@ -60,6 +61,10 @@ pub fn update_settings(
     if let Some(done) = onboarding_completed {
         cfg.onboarding_completed = done;
     }
+    if let Some(auto_app) = app_autostart {
+        win_sys::set_app_autostart(auto_app)?;
+        cfg.app_autostart = auto_app;
+    }
     if let Some(ks) = kill_switch {
         cfg.kill_switch = ks;
         let is_tun_vpn = *state.mode.lock().unwrap() == AppMode::Vpn && cfg.vpn_mode == VpnMode::Tun;
@@ -81,10 +86,11 @@ pub fn update_settings(
 pub async fn update_routing_settings(
     app: AppHandle,
     state: State<'_, Arc<AppState>>,
-    settings: RoutingSettings,
+    mut settings: RoutingSettings,
 ) -> Result<AppConfig, AppMessage> {
     use std::sync::atomic::Ordering;
     crate::vpn::routing::validate(&settings)?;
+    crate::vpn::routing::normalize_settings(&mut settings);
     let _operation = state.switch_lock.lock().await;
     if state.silent_pause.load(Ordering::SeqCst) || state.test_running.load(Ordering::SeqCst) {
         return Err(AppMessage::new("err.vpnOperationBusy"));
@@ -140,7 +146,13 @@ pub async fn apply_routing_preset(
         let mut current = state.config.lock().unwrap();
         let mut updated = current.clone();
         let previous = updated.routing.clone();
-        updated.routing = crate::vpn::routing::settings_for_preset(preset);
+        let mut preset_settings = crate::vpn::routing::settings_for_preset(preset);
+        preset_settings.bypass_domains = previous.bypass_domains.clone();
+        preset_settings.bypass_ips = previous.bypass_ips.clone();
+        preset_settings.bypass_apps = previous.bypass_apps.clone();
+        preset_settings.dns_preset = previous.dns_preset.clone();
+        preset_settings.custom_dns = previous.custom_dns.clone();
+        updated.routing = preset_settings;
         if updated.routing == previous {
             return Ok(current.clone());
         }
@@ -206,6 +218,15 @@ pub async fn emergency_reset(
     }
     win_sys::disable_proxy()?;
     state.disable_kill_switch(Some(&app));
+    if let Err(e) = crate::system_dns::restore_system_dns() {
+        state.push_log(Some(&app), "dns", "warn", e);
+    } else {
+        let mut cfg = state.config.lock().unwrap();
+        if cfg.system_dns_enabled {
+            cfg.system_dns_enabled = false;
+            let _ = save_config(&cfg);
+        }
+    }
     state.push_log(
         Some(&app),
         "guard",
@@ -243,6 +264,52 @@ pub fn set_tray_labels(app: AppHandle, labels: TrayLabels) -> Result<(), AppMess
 #[tauri::command]
 pub fn get_logs(state: State<'_, Arc<AppState>>) -> Vec<LogEntry> {
     state.get_logs()
+}
+
+#[tauri::command]
+pub fn get_system_dns_status(state: State<'_, Arc<AppState>>) -> crate::system_dns::SystemDnsStatus {
+    let cfg = state.config.lock().unwrap();
+    crate::system_dns::build_status(
+        cfg.system_dns_enabled,
+        &cfg.routing.dns_preset,
+        &cfg.routing.custom_dns,
+    )
+}
+
+#[tauri::command]
+pub async fn set_system_dns(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    enabled: bool,
+    preset: String,
+    custom_dns: String,
+) -> Result<crate::system_dns::SystemDnsStatus, AppMessage> {
+    let norm_preset = if preset.trim().is_empty() {
+        "cloudflare".to_string()
+    } else {
+        preset.trim().to_lowercase()
+    };
+    let norm_custom = custom_dns.trim().to_string();
+
+    let status = if enabled {
+        crate::system_dns::apply_system_dns(&norm_preset, &norm_custom).await?
+    } else {
+        crate::system_dns::restore_system_dns()?;
+        crate::system_dns::build_status(false, &norm_preset, &norm_custom)
+    };
+
+    {
+        let mut current = state.config.lock().unwrap();
+        let mut updated = current.clone();
+        updated.system_dns_enabled = status.enabled;
+        updated.routing.dns_preset = status.preset.clone();
+        updated.routing.custom_dns = status.custom_dns.clone();
+        save_config(&updated)?;
+        *current = updated;
+    }
+
+    state.emit_status(&app);
+    Ok(status)
 }
 
 #[tauri::command]

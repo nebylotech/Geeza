@@ -841,3 +841,33 @@ pub fn attach_child_kill_on_exit(pid: u32) {
 
 #[cfg(not(windows))]
 pub fn attach_child_kill_on_exit(_pid: u32) {}
+
+#[cfg(windows)]
+pub fn set_app_autostart(enabled: bool) -> Result<(), AppMessage> {
+    use winreg::enums::{HKEY_CURRENT_USER, KEY_SET_VALUE};
+    use winreg::RegKey;
+
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let key = hkcu
+        .open_subkey_with_flags(
+            r"Software\Microsoft\Windows\CurrentVersion\Run",
+            KEY_SET_VALUE,
+        )
+        .map_err(|e| AppMessage::new("err.autostartUpdate").detail(e.to_string()))?;
+
+    if enabled {
+        let exe = std::env::current_exe()
+            .map_err(|e| AppMessage::new("err.autostartUpdate").detail(e.to_string()))?;
+        let value = format!("\"{}\" --autostart", exe.display());
+        key.set_value("GEEZA", &value)
+            .map_err(|e| AppMessage::new("err.autostartUpdate").detail(e.to_string()))?;
+    } else {
+        let _ = key.delete_value("GEEZA");
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn set_app_autostart(_enabled: bool) -> Result<(), AppMessage> {
+    Ok(())
+}

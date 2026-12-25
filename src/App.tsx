@@ -9,6 +9,7 @@ import { modeTheme } from "./components/modeTheme";
 import { VpnCard } from "./components/VpnCard";
 import { ZapretCard } from "./components/ZapretCard";
 import { TgProxyCard } from "./components/TgProxyCard";
+import { DnsCard } from "./components/DnsCard";
 import { OnboardingWizard } from "./components/onboarding/OnboardingWizard";
 import { SettingsView } from "./components/sheets/SettingsView";
 import { TesterSheet } from "./components/sheets/TesterSheet";
@@ -19,8 +20,10 @@ import type {
   AppMode,
   AppUpdateInfo,
   AppUpdateProgress,
+  DnsPreset,
   RuntimeStatus,
   StrategyTestProgress,
+  SystemDnsStatus,
   TgProxyStatus,
   VpnMode,
   VpnTraffic,
@@ -62,6 +65,8 @@ export default function App() {
   const [updateError, setUpdateError] = useState<string | null>(null);
   const [tgProxy, setTgProxy] = useState<TgProxyStatus | null>(null);
   const [togglingTg, setTogglingTg] = useState(false);
+  const [systemDns, setSystemDns] = useState<SystemDnsStatus | null>(null);
+  const [updatingDns, setUpdatingDns] = useState(false);
   const notifiedVersionRef = useRef<string | null>(null);
 
   const [hideHosts, setHideHosts] = useState(() => readBoolStorage("geeza_hide_hosts"));
@@ -144,16 +149,18 @@ export default function App() {
 
   const refreshAll = useCallback(async () => {
     try {
-      const [st, cfg, stratList, tg] = await Promise.all([
+      const [st, cfg, stratList, tg, dns] = await Promise.all([
         api.getStatus(),
         api.getConfig(),
         api.listZapretStrategies().catch(() => [] as ZapretStrategyInfo[]),
         api.getTgProxyStatus().catch(() => null),
+        api.getSystemDnsStatus().catch(() => null),
       ]);
       setStatus(st);
       setConfig(cfg);
       setStrategies(stratList);
       if (tg) setTgProxy(tg);
+      if (dns) setSystemDns(dns);
     } catch (e) {
       notifyError(e);
     }
@@ -495,6 +502,23 @@ export default function App() {
     api.openTgProxyLink().catch((e) => notifyError(e));
   }, [notifyError]);
 
+  const handleSystemDnsChange = useCallback(
+    async (enabled: boolean, preset: DnsPreset, customDns: string) => {
+      if (updatingDns) return;
+      setUpdatingDns(true);
+      try {
+        const next = await api.setSystemDns(enabled, preset, customDns);
+        setSystemDns(next);
+        setConfig(await api.getConfig());
+      } catch (e) {
+        notifyError(e);
+      } finally {
+        setUpdatingDns(false);
+      }
+    },
+    [updatingDns, notifyError]
+  );
+
   const handleKillExternal = async (proc: string) => {
     try {
       setStatus(await api.killExternalProcess(proc));
@@ -630,6 +654,17 @@ export default function App() {
             busy={togglingTg}
             onToggle={() => void handleToggleTgProxy()}
             onConnect={handleConnectTgProxy}
+          />
+        )}
+
+        {systemDns && (
+          <DnsCard
+            t={t}
+            status={systemDns}
+            busy={updatingDns}
+            onChange={(enabled, preset, customDns) =>
+              void handleSystemDnsChange(enabled, preset, customDns)
+            }
           />
         )}
 

@@ -5,6 +5,7 @@ mod killswitch;
 mod models;
 mod orchestrator;
 mod storage;
+mod system_dns;
 mod tg_proxy;
 mod tray;
 mod updater;
@@ -35,27 +36,49 @@ pub fn run() {
     tauri::Builder::default()
         .manage(app_state)
         .setup(|app| {
+            let is_autostart = std::env::args().any(|arg| arg == "--autostart");
+            if is_autostart {
+                if let Some(win) = app.get_webview_window("main") {
+                    let _ = win.hide();
+                }
+            }
             let _ = tray::build_tray(app);
-            let mode = *app.state::<Arc<AppState>>().mode.lock().unwrap();
-            orchestrator::sync_app_icons(app.handle(), mode);
             let st = app.state::<Arc<AppState>>().inner().clone();
-            let (enabled, port, secret) = {
+            let mode = *st.mode.lock().unwrap();
+            orchestrator::sync_app_icons(app.handle(), mode);
+            let (enabled, port, secret, last_mode) = {
                 let cfg = st.config.lock().unwrap();
-                (cfg.tg_proxy_enabled, cfg.tg_proxy_port, cfg.tg_proxy_secret.clone())
+                (
+                    cfg.tg_proxy_enabled,
+                    cfg.tg_proxy_port,
+                    cfg.tg_proxy_secret.clone(),
+                    cfg.last_mode,
+                )
             };
             if enabled {
+                let st_tg = st.clone();
                 let handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
                     let p = if port == 0 { tg_proxy::DEFAULT_PORT } else { port };
-                    match st.tg_proxy.lock().await.start(p, secret).await {
-                        Ok(info) => st.push_log(
+                    match st_tg.tg_proxy.lock().await.start(p, secret).await {
+                        Ok(info) => st_tg.push_log(
                             Some(&handle),
                             "tg-proxy",
                             "success",
                             i18n::AppMessage::new("log.tgProxyStarted").with("port", info.port as u64),
                         ),
-                        Err(e) => st.push_log(Some(&handle), "tg-proxy", "error", e),
+                        Err(e) => st_tg.push_log(Some(&handle), "tg-proxy", "error", e),
                     }
+                });
+            }
+            if is_autostart
+                && mode == models::AppMode::Off
+                && matches!(last_mode, Some(models::AppMode::Zapret) | Some(models::AppMode::Vpn))
+            {
+                let st_mode = st.clone();
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = st_mode.switch_mode(&handle, models::AppMode::Zapret).await;
                 });
             }
             Ok(())
@@ -71,10 +94,13 @@ pub fn run() {
                     let st = state.inner().clone();
                     let handle = window.app_handle().clone();
                     api.prevent_close();
-                    tauri::async_runtime::spawn(async move {
-                        st.cleanup_on_exit().await;
-                        handle.exit(0);
-                    });
+                    let _ = window.hide();
+                    if st.begin_exit() {
+                        tauri::async_runtime::spawn(async move {
+                            st.cleanup_on_exit().await;
+                            handle.exit(0);
+                        });
+                    }
                 }
             }
         })
@@ -118,6 +144,8 @@ pub fn run() {
             tg_proxy::get_tg_proxy_status,
             tg_proxy::set_tg_proxy_enabled,
             tg_proxy::open_tg_proxy_link,
+            commands::core::get_system_dns_status,
+            commands::core::set_system_dns,
         ])
         .run(tauri::generate_context!())
         .expect("error while running GEEZA application");

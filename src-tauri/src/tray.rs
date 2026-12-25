@@ -82,10 +82,15 @@ pub fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                     });
                 }
                 "quit" => {
-                    tauri::async_runtime::spawn(async move {
-                        state.cleanup_on_exit().await;
-                        handle.exit(0);
-                    });
+                    if let Some(win) = app.get_webview_window("main") {
+                        let _ = win.hide();
+                    }
+                    if state.begin_exit() {
+                        tauri::async_runtime::spawn(async move {
+                            state.cleanup_on_exit().await;
+                            handle.exit(0);
+                        });
+                    }
                 }
                 _ => {}
             }

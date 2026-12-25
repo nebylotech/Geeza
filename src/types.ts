@@ -38,10 +38,17 @@ export interface VpnSubscription {
 export type RoutingAction = "off" | "direct" | "proxy" | "block";
 export type RoutingPreset = "recommended" | "allVpn";
 
+export type DnsPreset = "cloudflare" | "google" | "dns-ai" | "malw" | "comss" | "custom";
+
 export interface RoutingSettings {
   enabled: boolean;
   fallback: "proxy" | "direct";
   actions: Record<string, RoutingAction>;
+  bypassDomains: string[];
+  bypassIps: string[];
+  bypassApps: string[];
+  dnsPreset: DnsPreset;
+  customDns: string;
 }
 
 export interface AppConfig {
@@ -58,6 +65,7 @@ export interface AppConfig {
   routing: RoutingSettings;
   onboardingCompleted: boolean;
   killSwitch: boolean;
+  appAutostart: boolean;
 }
 
 export interface EngineUpdateInfo {
@@ -156,6 +164,15 @@ export interface TgProxyStatus {
   port: number;
   secret: string;
   link: string;
+}
+
+export interface SystemDnsStatus {
+  enabled: boolean;
+  preset: DnsPreset;
+  customDns: string;
+  endpoint: string;
+  servers: string[];
+  dohSupported: boolean;
 }
 
 export interface TargetTestLine {

@@ -157,6 +157,7 @@ pub struct AppState {
     pub kill_switch: Mutex<crate::killswitch::KillSwitch>,
     pub tg_proxy: AsyncMutex<crate::tg_proxy::TgProxyManager>,
     shutting_down: AtomicBool,
+    exit_started: AtomicBool,
     switch_generation: AtomicU64,
     pub silent_pause: AtomicBool,
 }
@@ -203,9 +204,17 @@ impl AppState {
             kill_switch: Mutex::new(crate::killswitch::KillSwitch::new()),
             tg_proxy: AsyncMutex::new(crate::tg_proxy::TgProxyManager::new()),
             shutting_down: AtomicBool::new(false),
+            exit_started: AtomicBool::new(false),
             switch_generation: AtomicU64::new(0),
             silent_pause: AtomicBool::new(false),
         }
+    }
+
+    pub fn begin_exit(&self) -> bool {
+        self.shutting_down.store(true, Ordering::SeqCst);
+        self.switch_generation.fetch_add(1, Ordering::SeqCst);
+        self.test_cancel.store(true, Ordering::SeqCst);
+        !self.exit_started.swap(true, Ordering::SeqCst)
     }
 
     pub fn active_subscription(&self) -> Option<String> {
@@ -380,7 +389,7 @@ impl AppState {
         if let Some(mut child) = child_guard.take() {
             self.push_log(app, "vpn", "info", AppMessage::new("log.stoppingSingBox"));
             let _ = child.kill().await;
-            let _ = child.wait().await;
+            let _ = timeout(Duration::from_secs(2), child.wait()).await;
         }
 
         let leftover = crate::win_sys::list_matching_processes(&["sing-box.exe"]);
@@ -663,6 +672,12 @@ impl AppState {
             *self.mode.lock().unwrap() = AppMode::Off;
             *self.connected_since.lock().unwrap() = None;
             *self.last_error.lock().unwrap() = Some(error.clone());
+        } else if matches!(target, AppMode::Off | AppMode::Zapret | AppMode::Vpn) {
+            let mut cfg = self.config.lock().unwrap();
+            if cfg.last_mode != Some(target) {
+                cfg.last_mode = Some(target);
+                let _ = save_config(&cfg);
+            }
         }
         let st = self.emit_status(app);
         result?;
@@ -740,9 +755,15 @@ impl AppState {
 
     pub async fn cleanup_on_exit(&self) {
         self.shutting_down.store(true, Ordering::SeqCst);
-        let _guard = self.switch_lock.lock().await;
-        self.tg_proxy.lock().await.stop();
-        self.stop_vpn_internal(None).await;
+        self.switch_generation.fetch_add(1, Ordering::SeqCst);
+        self.test_cancel.store(true, Ordering::SeqCst);
+
+        let _guard = timeout(Duration::from_secs(4), self.switch_lock.lock()).await.ok();
+        if let Ok(mut tg) = timeout(Duration::from_secs(2), self.tg_proxy.lock()).await {
+            tg.stop();
+        }
+        let _ = timeout(Duration::from_secs(4), self.stop_vpn_internal(None)).await;
+        let _ = self.restore_proxy();
         self.disable_kill_switch(None);
         *self.active_vpn.lock().unwrap() = None;
     }

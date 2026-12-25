@@ -15,6 +15,7 @@ import type {
   ZapretOptions,
   ZapretStrategyInfo,
   HostsStatus,
+  SystemDnsStatus,
   TgProxyStatus,
 } from "./types";
 
@@ -31,6 +32,7 @@ export const api = {
     minimizeToTray?: boolean;
     onboardingCompleted?: boolean;
     killSwitch?: boolean;
+    appAutostart?: boolean;
   }) => invoke<AppConfig>("update_settings", payload),
 
   applyRoutingPreset: (preset: RoutingPreset) => invoke<AppConfig>("apply_routing_preset", { preset }),
@@ -56,6 +58,9 @@ export const api = {
   getTgProxyStatus: () => invoke<TgProxyStatus>("get_tg_proxy_status"),
   setTgProxyEnabled: (enabled: boolean) => invoke<TgProxyStatus>("set_tg_proxy_enabled", { enabled }),
   openTgProxyLink: () => invoke<void>("open_tg_proxy_link"),
+  getSystemDnsStatus: () => invoke<SystemDnsStatus>("get_system_dns_status"),
+  setSystemDns: (enabled: boolean, preset: string, customDns: string) =>
+    invoke<SystemDnsStatus>("set_system_dns", { enabled, preset, customDns }),
   readZapretList: (fileName: string) => invoke<string>("read_zapret_list", { fileName }),
   saveZapretList: (fileName: string, content: string) =>
     invoke<void>("save_zapret_list", { fileName, content }),

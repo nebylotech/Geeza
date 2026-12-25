@@ -400,6 +400,7 @@ pub fn generate_sing_box_config(
     ];
 
     let routing = crate::vpn::routing::build(routing_settings);
+    let remote_dns = crate::vpn::routing::build_remote_dns_server(routing_settings)?;
     route_rules.extend(routing.route);
     dns_rules.extend(routing.dns);
 
@@ -433,12 +434,7 @@ pub fn generate_sing_box_config(
         },
         "dns": {
             "servers": [
-                {
-                    "tag": "remote",
-                    "type": "https",
-                    "server": "1.1.1.1",
-                    "detour": "proxy"
-                },
+                remote_dns,
                 {
                     "tag": "local",
                     "type": "local"

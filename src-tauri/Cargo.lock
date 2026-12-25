@@ -1130,7 +1130,7 @@ dependencies = [
 
 [[package]]
 name = "geeza"
-version = "0.1.3-alpha"
+version = "0.2.0-alpha"
 dependencies = [
  "aes",
  "base64 0.22.1",

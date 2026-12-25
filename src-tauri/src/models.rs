@@ -71,12 +71,22 @@ pub enum RoutingFallback {
     Direct,
 }
 
+fn default_dns_preset() -> String {
+    "cloudflare".to_string()
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct RoutingSettings {
     pub enabled: bool,
     pub fallback: RoutingFallback,
     pub actions: BTreeMap<String, RoutingAction>,
+    pub bypass_domains: Vec<String>,
+    pub bypass_ips: Vec<String>,
+    pub bypass_apps: Vec<String>,
+    #[serde(default = "default_dns_preset")]
+    pub dns_preset: String,
+    pub custom_dns: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -104,6 +114,12 @@ pub struct AppConfig {
     pub tg_proxy_port: u16,
     #[serde(default)]
     pub tg_proxy_secret: String,
+    #[serde(default)]
+    pub system_dns_enabled: bool,
+    #[serde(default)]
+    pub app_autostart: bool,
+    #[serde(default)]
+    pub last_mode: Option<AppMode>,
 }
 
 fn default_tg_proxy_port() -> u16 {
@@ -133,6 +149,9 @@ impl Default for AppConfig {
             tg_proxy_enabled: false,
             tg_proxy_port: crate::tg_proxy::DEFAULT_PORT,
             tg_proxy_secret: crate::tg_proxy::generate_secret(),
+            system_dns_enabled: false,
+            app_autostart: false,
+            last_mode: None,
         }
     }
 }

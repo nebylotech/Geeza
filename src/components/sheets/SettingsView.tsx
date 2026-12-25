@@ -65,7 +65,7 @@ export const SettingsView: React.FC<{
   onOpenOnboarding,
   onClose,
 }) => {
-  const [autostartSvc, setAutostartSvc] = useState(config.zapretServiceAutostart);
+  const [appAutostart, setAppAutostart] = useState(config.appAutostart ?? false);
   const [minTray, setMinTray] = useState(config.minimizeToTray);
   const [killSwitch, setKillSwitch] = useState(config.killSwitch ?? false);
   const [resetting, setResetting] = useState<null | "stop" | "delete">(null);
@@ -93,24 +93,24 @@ export const SettingsView: React.FC<{
   };
 
   const updateBehavior = async (patch: {
-    zapretServiceAutostart?: boolean;
+    appAutostart?: boolean;
     minimizeToTray?: boolean;
     killSwitch?: boolean;
   }) => {
     if (savingBehavior) return;
-    if (patch.zapretServiceAutostart !== undefined) setAutostartSvc(patch.zapretServiceAutostart);
+    if (patch.appAutostart !== undefined) setAppAutostart(patch.appAutostart);
     if (patch.minimizeToTray !== undefined) setMinTray(patch.minimizeToTray);
     if (patch.killSwitch !== undefined) setKillSwitch(patch.killSwitch);
     setSavingBehavior(true);
     try {
       const updated = await api.updateSettings(patch);
       onConfigChange(updated);
-      setAutostartSvc(updated.zapretServiceAutostart);
+      setAppAutostart(updated.appAutostart ?? false);
       setMinTray(updated.minimizeToTray);
       setKillSwitch(updated.killSwitch ?? false);
       onStatusChange(await api.getStatus());
     } catch (e) {
-      setAutostartSvc(config.zapretServiceAutostart);
+      setAppAutostart(config.appAutostart ?? false);
       setMinTray(config.minimizeToTray);
       setKillSwitch(config.killSwitch ?? false);
       onError(e);
@@ -223,11 +223,11 @@ export const SettingsView: React.FC<{
             />
             <ToggleRow
               accentClassName={accent.base}
-              title={t.autostartZapret}
-              description={t.autostartZapretDesc}
-              checked={autostartSvc}
+              title={t.autostartApp}
+              description={t.autostartAppDesc}
+              checked={appAutostart}
               disabled={savingBehavior}
-              onChange={(value) => void updateBehavior({ zapretServiceAutostart: value })}
+              onChange={(value) => void updateBehavior({ appAutostart: value })}
             />
             <ToggleRow
               accentClassName={accent.base}
@@ -294,7 +294,7 @@ export const SettingsView: React.FC<{
                   <div className="text-[13.5px] font-semibold text-white/95 truncate">
                     {appUpdate?.updateAvailable && appUpdate.latestVersion
                       ? t.updateAvailableTitle.replace("{version}", `v${appUpdate.latestVersion}`)
-                      : `${t.updateCurrentVersion}: v0.1.3-alpha`}
+                      : `${t.updateCurrentVersion}: v0.2.0-alpha`}
                   </div>
                   <div className="text-[11.5px] text-white/45 truncate">
                     {updateError
@@ -377,7 +377,7 @@ export const SettingsView: React.FC<{
         </div>
 
         <div className="flex items-center justify-center px-1 pb-2 text-[12px] text-white/30">
-          <span className="font-mono">GEEZA v0.1.3-alpha</span>
+          <span className="font-mono">GEEZA v0.2.0-alpha</span>
         </div>
       </div>
     </FullPageFrame>
