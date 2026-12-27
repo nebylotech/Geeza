@@ -88,6 +88,7 @@ pub fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                     if state.begin_exit() {
                         tauri::async_runtime::spawn(async move {
                             state.cleanup_on_exit().await;
+                            crate::win_sys::release_single_instance();
                             handle.exit(0);
                         });
                     }

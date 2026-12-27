@@ -90,6 +90,44 @@ pub struct RoutingSettings {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct TgProxyOptions {
+    pub port: u16,
+    pub secret: String,
+    pub host: String,
+    pub link_ip: String,
+    pub cf_domain: String,
+    pub cf_worker_domain: String,
+    pub default_domains: bool,
+    pub socks_enabled: bool,
+    pub socks_port: u16,
+    pub pool_size: u32,
+    pub pinned_upstream: String,
+    pub extra_args: String,
+    pub auto_update: bool,
+}
+
+impl Default for TgProxyOptions {
+    fn default() -> Self {
+        Self {
+            port: crate::tg_proxy::DEFAULT_PORT,
+            secret: crate::tg_proxy::generate_secret(),
+            host: "127.0.0.1".to_string(),
+            link_ip: "127.0.0.1".to_string(),
+            cf_domain: String::new(),
+            cf_worker_domain: String::new(),
+            default_domains: false,
+            socks_enabled: false,
+            socks_port: 1080,
+            pool_size: 4,
+            pinned_upstream: String::new(),
+            extra_args: String::new(),
+            auto_update: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppConfig {
     pub zapret_dir: String,
@@ -114,6 +152,8 @@ pub struct AppConfig {
     pub tg_proxy_port: u16,
     #[serde(default)]
     pub tg_proxy_secret: String,
+    #[serde(default)]
+    pub tg_proxy_options: TgProxyOptions,
     #[serde(default)]
     pub system_dns_enabled: bool,
     #[serde(default)]
@@ -149,6 +189,7 @@ impl Default for AppConfig {
             tg_proxy_enabled: false,
             tg_proxy_port: crate::tg_proxy::DEFAULT_PORT,
             tg_proxy_secret: crate::tg_proxy::generate_secret(),
+            tg_proxy_options: TgProxyOptions::default(),
             system_dns_enabled: false,
             app_autostart: false,
             last_mode: None,

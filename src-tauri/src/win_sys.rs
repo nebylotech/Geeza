@@ -168,6 +168,52 @@ pub fn release_single_instance() {
 pub fn release_single_instance() {}
 
 #[cfg(windows)]
+pub fn set_app_user_model_id() {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+
+    let aumid: Vec<u16> = OsStr::new("com.geeza.client")
+        .encode_wide()
+        .chain(Some(0))
+        .collect();
+    unsafe {
+        let _ = SetCurrentProcessExplicitAppUserModelID(aumid.as_ptr());
+    }
+}
+
+#[cfg(not(windows))]
+pub fn set_app_user_model_id() {}
+
+#[cfg(windows)]
+fn focus_request_path() -> std::path::PathBuf {
+    crate::storage::app_data_dir().join("focus-request")
+}
+
+#[cfg(windows)]
+pub fn signal_focus_request() {
+    let _ = std::fs::write(focus_request_path(), std::process::id().to_string());
+}
+
+#[cfg(windows)]
+pub fn take_focus_request() -> bool {
+    let path = focus_request_path();
+    if path.is_file() {
+        let _ = std::fs::remove_file(&path);
+        return true;
+    }
+    false
+}
+
+#[cfg(not(windows))]
+pub fn signal_focus_request() {}
+
+#[cfg(not(windows))]
+pub fn take_focus_request() -> bool {
+    false
+}
+
+#[cfg(windows)]
 pub fn relaunch_as_admin() -> Result<(), AppMessage> {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;

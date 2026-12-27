@@ -166,6 +166,27 @@ export default function App() {
     }
   }, [notifyError]);
 
+  const checkForUpdates = useCallback(() => {
+    api
+      .checkAppUpdate()
+      .then((info) => {
+        if (info.updateAvailable && info.latestVersion) {
+          setAppUpdate(info);
+          setUpdateDismissed(false);
+          if (notifiedVersionRef.current !== info.latestVersion) {
+            notifiedVersionRef.current = info.latestVersion;
+            api
+              .showUpdateNotification(
+                tRef.current.updateToastTitle,
+                tRef.current.updateToastBody.replace("{version}", `v${info.latestVersion}`)
+              )
+              .catch(() => {});
+          }
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
     refreshAll();
     const u1 = listen<RuntimeStatus>("status-changed", (ev) => setStatus(ev.payload));
@@ -176,28 +197,9 @@ export default function App() {
     const u4 = listen<AppUpdateProgress>("app-update-progress", (ev) =>
       setUpdateProgress(ev.payload)
     );
-    const checkForUpdates = () => {
-      api
-        .checkAppUpdate()
-        .then((info) => {
-          if (info.updateAvailable && info.latestVersion) {
-            setAppUpdate(info);
-            setUpdateDismissed(false);
-            if (notifiedVersionRef.current !== info.latestVersion) {
-              notifiedVersionRef.current = info.latestVersion;
-              api
-                .showUpdateNotification(
-                  tRef.current.updateToastTitle,
-                  tRef.current.updateToastBody.replace("{version}", `v${info.latestVersion}`)
-                )
-                .catch(() => {});
-            }
-          }
-        })
-        .catch(() => {});
-    };
+    const u5 = listen<void>("app-focused", () => checkForUpdates());
     const timer = window.setTimeout(checkForUpdates, 3000);
-    const interval = window.setInterval(checkForUpdates, 10 * 60 * 1000);
+    const interval = window.setInterval(checkForUpdates, 60 * 1000);
     return () => {
       window.clearTimeout(timer);
       window.clearInterval(interval);
@@ -205,8 +207,9 @@ export default function App() {
       u2.then((f) => f());
       u3.then((f) => f());
       u4.then((f) => f());
+      u5.then((f) => f());
     };
-  }, [refreshAll, notifyError]);
+  }, [refreshAll, notifyError, checkForUpdates]);
 
   const handleInstallUpdate = useCallback(async () => {
     if (!appUpdate?.downloadUrl || !appUpdate.latestVersion || installingUpdate) return;

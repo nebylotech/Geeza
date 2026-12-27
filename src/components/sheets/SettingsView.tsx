@@ -19,6 +19,7 @@ import { SegmentedControl } from "../SegmentedControl";
 import { ToggleRow } from "../ui";
 import { modeTheme } from "../modeTheme";
 import { RoutingPanel } from "./RoutingPanel";
+import { TgProxySettings } from "./TgProxySettings";
 
 export const SettingsView: React.FC<{
   t: Dict;
@@ -78,7 +79,7 @@ export const SettingsView: React.FC<{
     setCheckingUpdate(true);
     setUpdateCheckNote(null);
     try {
-      const info = await api.checkAppUpdate();
+      const info = await api.checkAppUpdate(true);
       if (info.updateAvailable) {
         onUpdateFound?.(info);
         onClose();
@@ -276,6 +277,13 @@ export const SettingsView: React.FC<{
           onStatusChange={onStatusChange}
         />
 
+        <TgProxySettings
+          t={t}
+          mode={mode}
+          onStatusChange={onStatusChange}
+          onError={onError}
+        />
+
         <div className="space-y-2">
           <div className="px-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-white/35">
             {t.sectionUpdates}
@@ -294,7 +302,7 @@ export const SettingsView: React.FC<{
                   <div className="text-[13.5px] font-semibold text-white/95 truncate">
                     {appUpdate?.updateAvailable && appUpdate.latestVersion
                       ? t.updateAvailableTitle.replace("{version}", `v${appUpdate.latestVersion}`)
-                      : `${t.updateCurrentVersion}: v0.2.1-alpha`}
+                      : `${t.updateCurrentVersion}: v${appUpdate?.currentVersion ?? "0.2.2-alpha"}`}
                   </div>
                   <div className="text-[11.5px] text-white/45 truncate">
                     {updateError
@@ -377,7 +385,7 @@ export const SettingsView: React.FC<{
         </div>
 
         <div className="flex items-center justify-center px-1 pb-2 text-[12px] text-white/30">
-          <span className="font-mono">GEEZA v0.2.1-alpha</span>
+          <span className="font-mono">GEEZA v0.2.2-alpha</span>
         </div>
       </div>
     </FullPageFrame>

@@ -70,6 +70,10 @@ pub fn resolve_sing_box_path(config: &AppConfig) -> PathBuf {
     app_bin_dir().join("sing-box.exe")
 }
 
+pub fn resolve_tg_proxy_path() -> PathBuf {
+    app_bin_dir().join("tg-ws-proxy.exe")
+}
+
 const DPAPI_MAGIC: &[u8] = b"GEEZA_DPAPI_V1\0";
 #[cfg(windows)]
 const DPAPI_ENTROPY: &[u8] = b"GEEZA-DPAPI-CONFIG-V1";
@@ -194,15 +198,24 @@ pub fn load_config() -> AppConfig {
                 if !raw.contains("\"onboardingCompleted\"") {
                     cfg.onboarding_completed = true;
                 }
+                let mut needs_save = was_plaintext;
                 if cfg.proxy_port == 0 {
                     cfg.proxy_port = 2080;
+                }
+                if !raw.contains("\"tgProxyOptions\"") {
+                    if cfg.tg_proxy_port != 0 {
+                        cfg.tg_proxy_options.port = cfg.tg_proxy_port;
+                    }
+                    if !cfg.tg_proxy_secret.trim().is_empty() {
+                        cfg.tg_proxy_options.secret = cfg.tg_proxy_secret.clone();
+                    }
+                    needs_save = true;
                 }
 
                 let legacy_zapret = dirs::data_local_dir().map(|p| p.join("Zapret"));
                 let is_legacy_default = legacy_zapret
                     .as_ref()
                     .is_some_and(|legacy| PathBuf::from(&cfg.zapret_dir) == *legacy && !legacy.exists());
-                let mut needs_save = was_plaintext;
                 if cfg.routing.enabled
                     && (cfg.routing.actions.is_empty()
                         || crate::vpn::routing::validate(&cfg.routing).is_err())

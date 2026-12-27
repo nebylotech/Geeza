@@ -16,6 +16,8 @@ const ZAPRET_REPO_API: &str =
     "https://api.github.com/repos/Flowseal/zapret-discord-youtube/releases/latest";
 const SING_BOX_REPO_API: &str =
     "https://api.github.com/repos/SagerNet/sing-box/releases/latest";
+const TG_PROXY_REPO_API: &str =
+    "https://api.github.com/repos/valnesfjord/tg-ws-proxy-rs/releases/latest";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -32,12 +34,14 @@ pub struct EngineUpdateInfo {
 pub struct EngineUpdates {
     pub zapret: EngineUpdateInfo,
     pub sing_box: EngineUpdateInfo,
+    pub tg_proxy: EngineUpdateInfo,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct EngineVersions {
     zapret: Option<String>,
     sing_box: Option<String>,
+    tg_proxy: Option<String>,
 }
 
 pub fn normalize_version(tag: &str) -> String {
@@ -73,6 +77,12 @@ pub fn record_zapret_version(tag: &str) {
 pub fn record_sing_box_version(tag: &str) {
     let mut versions = load_versions();
     versions.sing_box = Some(normalize_version(tag));
+    save_versions(&versions);
+}
+
+pub fn record_tg_proxy_version(tag: &str) {
+    let mut versions = load_versions();
+    versions.tg_proxy = Some(normalize_version(tag));
     save_versions(&versions);
 }
 
@@ -152,6 +162,37 @@ async fn fetch_latest_sing_box_tag(
     Ok(normalize_version(raw_tag))
 }
 
+async fn fetch_tg_proxy_release(
+    client: &reqwest::Client,
+) -> Result<(String, String, Option<String>), AppMessage> {
+    let release = fetch_latest_release(client, TG_PROXY_REPO_API).await?;
+    let raw_tag = release["tag_name"]
+        .as_str()
+        .ok_or_else(|| AppMessage::new("err.tgProxyNoTag"))?;
+    let tag = normalize_version(raw_tag);
+    let assets = release["assets"]
+        .as_array()
+        .ok_or_else(|| AppMessage::new("err.tgProxyNoAssets"))?;
+    let asset = assets
+        .iter()
+        .find(|a| a["name"].as_str() == Some("tg-ws-proxy-x86_64-pc-windows-gnu.zip"))
+        .or_else(|| {
+            assets.iter().find(|a| {
+                a["name"].as_str() == Some("tg-ws-proxy-x86_64-win7-windows-msvc.zip")
+            })
+        })
+        .ok_or_else(|| AppMessage::new("err.tgProxyNoWindowsZip"))?;
+    let url = asset["browser_download_url"]
+        .as_str()
+        .ok_or_else(|| AppMessage::new("err.tgProxyNoDownloadUrl"))?
+        .to_string();
+    let digest = asset["digest"]
+        .as_str()
+        .and_then(|d| d.strip_prefix("sha256:"))
+        .map(|s| s.to_string());
+    Ok((tag, url, digest))
+}
+
 fn read_sing_box_version(path: &Path) -> Option<String> {
     if !path.is_file() {
         return None;
@@ -209,6 +250,8 @@ pub async fn check_engine_updates(
     let zapret_installed = detect_zapret_binary(&cfg.zapret_dir).is_some();
     let sing_box_path = resolve_sing_box_path(&cfg);
     let sing_box_installed = sing_box_path.is_file();
+    let tg_proxy_path = crate::storage::resolve_tg_proxy_path();
+    let tg_proxy_installed = tg_proxy_path.is_file();
 
     let zapret_installed_version = if zapret_installed {
         versions.zapret.clone()
@@ -217,6 +260,12 @@ pub async fn check_engine_updates(
     };
     let sing_box_installed_version = if sing_box_installed {
         read_sing_box_version(&sing_box_path).or_else(|| versions.sing_box.clone())
+    } else {
+        None
+    };
+    let tg_proxy_installed_version = if tg_proxy_installed {
+        crate::tg_proxy::read_tg_proxy_version(&tg_proxy_path)
+            .or_else(|| versions.tg_proxy.clone())
     } else {
         None
     };
@@ -233,15 +282,21 @@ pub async fn check_engine_updates(
                 sing_box: build_engine_info(
                     sing_box_installed,
                     sing_box_installed_version,
+                    Err(e.clone()),
+                ),
+                tg_proxy: build_engine_info(
+                    tg_proxy_installed,
+                    tg_proxy_installed_version,
                     Err(e),
                 ),
             });
         }
     };
 
-    let (zapret_res, sing_box_res) = tokio::join!(
+    let (zapret_res, sing_box_res, tg_proxy_res) = tokio::join!(
         fetch_zapret_release(&client),
-        fetch_latest_sing_box_tag(&client)
+        fetch_latest_sing_box_tag(&client),
+        fetch_tg_proxy_release(&client)
     );
 
     Ok(EngineUpdates {
@@ -254,6 +309,11 @@ pub async fn check_engine_updates(
             sing_box_installed,
             sing_box_installed_version,
             sing_box_res,
+        ),
+        tg_proxy: build_engine_info(
+            tg_proxy_installed,
+            tg_proxy_installed_version,
+            tg_proxy_res.map(|(tag, _, _)| tag),
         ),
     })
 }
@@ -428,4 +488,143 @@ pub async fn download_zapret_binary(
     );
     state.emit_status(&app);
     Ok(tag)
+}
+
+async fn download_tg_proxy_archive(dest: &Path) -> Result<String, AppMessage> {
+    let client = shared_http_client()?;
+    let (tag, url, digest) = fetch_tg_proxy_release(client).await?;
+    let resp = client
+        .get(&url)
+        .timeout(Duration::from_secs(180))
+        .send()
+        .await
+        .map_err(|e| AppMessage::new("err.tgProxyDownload").detail(e.to_string()))?;
+    let status = resp.status();
+    if !status.is_success() {
+        return Err(AppMessage::new("err.tgProxyHttp")
+            .with("status", status.as_u16() as u64));
+    }
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| AppMessage::new("err.tgProxyArchiveLoad").detail(e.to_string()))?;
+
+    if let Some(expected) = digest {
+        use sha2::Digest;
+        let actual: String = sha2::Sha256::digest(&bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        if !actual.eq_ignore_ascii_case(&expected) {
+            return Err(AppMessage::new("err.tgProxyIntegrity"));
+        }
+    }
+
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&bytes))
+        .map_err(|e| AppMessage::new("err.tgProxyOpenArchive").detail(e.to_string()))?;
+    let mut buf = Vec::new();
+    let mut found = false;
+    for i in 0..archive.len() {
+        let mut entry = archive
+            .by_index(i)
+            .map_err(|e| AppMessage::new("err.zipRead").detail(e.to_string()))?;
+        if entry
+            .name()
+            .rsplit('/')
+            .next()
+            .is_some_and(|name| name.eq_ignore_ascii_case("tg-ws-proxy.exe"))
+        {
+            entry
+                .read_to_end(&mut buf)
+                .map_err(|e| AppMessage::new("err.tgProxyExtract").detail(e.to_string()))?;
+            found = true;
+            break;
+        }
+    }
+    if !found || buf.len() < 100 * 1024 || &buf[..2] != b"MZ" {
+        return Err(AppMessage::new("err.tgProxyBadExe"));
+    }
+
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent).map_err(|e| {
+            AppMessage::new("err.createDir")
+                .with("path", parent.display().to_string())
+                .detail(e.to_string())
+        })?;
+    }
+    let staged = dest.with_file_name(format!("tg-ws-proxy-{}.exe", uuid::Uuid::new_v4()));
+    fs::write(&staged, &buf).map_err(|e| {
+        AppMessage::new("err.writeFile")
+            .with("path", staged.display().to_string())
+            .detail(e.to_string())
+    })?;
+    fs::rename(&staged, dest).map_err(|e| {
+        let _ = fs::remove_file(&staged);
+        AppMessage::new("err.writeFile")
+            .with("path", dest.display().to_string())
+            .detail(e.to_string())
+    })?;
+    record_tg_proxy_version(&tag);
+    Ok(tag)
+}
+
+#[tauri::command]
+pub async fn download_tg_proxy_binary(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<String, AppMessage> {
+    install_tg_proxy_binary(app, state.inner()).await
+}
+
+pub async fn install_tg_proxy_binary(
+    app: AppHandle,
+    state: &Arc<AppState>,
+) -> Result<String, AppMessage> {
+    let was_running = {
+        let mut mgr = state.tg_proxy.lock().await;
+        let running = mgr.is_running();
+        mgr.stop();
+        running
+    };
+    state.push_log(
+        Some(&app),
+        "engines",
+        "info",
+        AppMessage::new("log.downloadingTgProxy"),
+    );
+    let dest = crate::storage::resolve_tg_proxy_path();
+    let tag = download_tg_proxy_archive(&dest).await?;
+    state.push_log(
+        Some(&app),
+        "engines",
+        "success",
+        AppMessage::new("log.tgProxyInstalled").with("tag", tag.clone()),
+    );
+
+    if was_running {
+        let opts = state.config.lock().unwrap().tg_proxy_options.clone();
+        let result = state.tg_proxy.lock().await.start(&opts).await;
+        if let Err(e) = result {
+            state.push_log(Some(&app), "tg-proxy", "error", e);
+        }
+    }
+    state.emit_status(&app);
+    Ok(tag)
+}
+
+pub async fn auto_update_tg_proxy(app: AppHandle, state: Arc<AppState>) {
+    let client = match shared_http_client() {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+    let Ok((tag, _, _)) = fetch_tg_proxy_release(client).await else {
+        return;
+    };
+    let path = crate::storage::resolve_tg_proxy_path();
+    let installed = crate::tg_proxy::read_tg_proxy_version(&path)
+        .or_else(|| load_versions().tg_proxy.clone());
+    if installed.as_deref() == Some(tag.as_str()) {
+        return;
+    }
+    let _ = install_tg_proxy_binary(app, &state).await;
 }

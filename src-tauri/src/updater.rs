@@ -7,8 +7,26 @@ use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, State};
 
-const GEEZA_RELEASES_API: &str = "https://api.github.com/repos/nebylotech/geeza/releases";
+const GEEZA_RELEASES_API: &str =
+    "https://api.github.com/repos/nebylotech/geeza/releases?per_page=30";
 const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
+const CHECK_CACHE_TTL: Duration = Duration::from_secs(300);
+
+fn read_update_cache() -> Option<AppUpdateInfo> {
+    static CACHE: std::sync::Mutex<Option<(std::time::Instant, AppUpdateInfo)>> =
+        std::sync::Mutex::new(None);
+    let guard = CACHE.lock().ok()?;
+    let (at, info) = guard.as_ref()?;
+    (at.elapsed() < CHECK_CACHE_TTL).then(|| info.clone())
+}
+
+fn write_update_cache(info: AppUpdateInfo) {
+    static CACHE: std::sync::Mutex<Option<(std::time::Instant, AppUpdateInfo)>> =
+        std::sync::Mutex::new(None);
+    if let Ok(mut guard) = CACHE.lock() {
+        *guard = Some((std::time::Instant::now(), info));
+    }
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -249,12 +267,18 @@ pub fn show_update_notification(title: String, body: String) -> Result<(), AppMe
 }
 
 #[tauri::command]
-pub async fn check_app_update() -> Result<AppUpdateInfo, AppMessage> {
+pub async fn check_app_update(force: Option<bool>) -> Result<AppUpdateInfo, AppMessage> {
+    if !force.unwrap_or(false) {
+        if let Some(cached) = read_update_cache() {
+            return Ok(cached);
+        }
+    }
     let client = shared_http_client()?;
     let resp = client
         .get(GEEZA_RELEASES_API)
         .timeout(Duration::from_secs(15))
         .header("Accept", "application/vnd.github+json")
+        .header("Cache-Control", "no-cache")
         .send()
         .await
         .map_err(|e| AppMessage::new("err.githubRequest").detail(e.to_string()))?;
@@ -266,7 +290,7 @@ pub async fn check_app_update() -> Result<AppUpdateInfo, AppMessage> {
         .map_err(|e| AppMessage::new("err.githubRead").detail(e.to_string()))?;
 
     if status.as_u16() == 404 {
-        return Ok(AppUpdateInfo {
+        let info = AppUpdateInfo {
             current_version: CURRENT_VERSION.to_string(),
             latest_version: None,
             update_available: false,
@@ -274,7 +298,9 @@ pub async fn check_app_update() -> Result<AppUpdateInfo, AppMessage> {
             asset_name: None,
             release_url: None,
             notes: None,
-        });
+        };
+        write_update_cache(info.clone());
+        return Ok(info);
     }
     if !status.is_success() {
         let preview: String = body.chars().take(220).collect();
@@ -308,7 +334,7 @@ pub async fn check_app_update() -> Result<AppUpdateInfo, AppMessage> {
     }
 
     let Some((latest_ver, rel)) = best else {
-        return Ok(AppUpdateInfo {
+        let info = AppUpdateInfo {
             current_version: CURRENT_VERSION.to_string(),
             latest_version: None,
             update_available: false,
@@ -316,7 +342,9 @@ pub async fn check_app_update() -> Result<AppUpdateInfo, AppMessage> {
             asset_name: None,
             release_url: None,
             notes: None,
-        });
+        };
+        write_update_cache(info.clone());
+        return Ok(info);
     };
 
     let (asset_name, download_url) = rel["assets"]
@@ -327,7 +355,7 @@ pub async fn check_app_update() -> Result<AppUpdateInfo, AppMessage> {
 
     let available = is_newer_version(&latest_ver, CURRENT_VERSION);
 
-    Ok(AppUpdateInfo {
+    let info = AppUpdateInfo {
         current_version: CURRENT_VERSION.to_string(),
         latest_version: Some(latest_ver),
         update_available: available,
@@ -335,7 +363,9 @@ pub async fn check_app_update() -> Result<AppUpdateInfo, AppMessage> {
         asset_name,
         release_url: rel["html_url"].as_str().map(str::to_string),
         notes: rel["body"].as_str().map(str::to_string),
-    })
+    };
+    write_update_cache(info.clone());
+    Ok(info)
 }
 
 fn sanitize_filename(input: &str) -> String {

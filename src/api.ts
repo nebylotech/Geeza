@@ -17,6 +17,7 @@ import type {
   HostsStatus,
   SystemDnsStatus,
   TgProxyStatus,
+  TgProxyOptions,
 } from "./types";
 
 export const api = {
@@ -40,6 +41,7 @@ export const api = {
     invoke<AppConfig>("update_routing_settings", { settings }),
   switchMode: (target: AppMode) => invoke<RuntimeStatus>("switch_mode", { target }),
   relaunchAsAdmin: () => invoke<void>("relaunch_as_admin"),
+  exitApp: () => invoke<void>("exit_app"),
   emergencyReset: (removeZapretService: boolean) =>
     invoke<RuntimeStatus>("emergency_reset", { removeZapretService }),
   killExternalProcess: (processName: string) =>
@@ -56,6 +58,10 @@ export const api = {
   updateZapretHosts: () => invoke<HostsStatus>("update_zapret_hosts"),
   removeZapretHosts: () => invoke<HostsStatus>("remove_zapret_hosts"),
   getTgProxyStatus: () => invoke<TgProxyStatus>("get_tg_proxy_status"),
+  getTgProxyOptions: () => invoke<TgProxyOptions>("get_tg_proxy_options"),
+  saveTgProxyOptions: (options: TgProxyOptions) =>
+    invoke<TgProxyStatus>("save_tg_proxy_options", { options }),
+  regenerateTgProxySecret: () => invoke<TgProxyStatus>("regenerate_tg_proxy_secret"),
   setTgProxyEnabled: (enabled: boolean) => invoke<TgProxyStatus>("set_tg_proxy_enabled", { enabled }),
   openTgProxyLink: () => invoke<void>("open_tg_proxy_link"),
   getSystemDnsStatus: () => invoke<SystemDnsStatus>("get_system_dns_status"),
@@ -81,7 +87,8 @@ export const api = {
 
   checkEngineUpdates: () => invoke<EngineUpdates>("check_engine_updates"),
   downloadZapret: () => invoke<string>("download_zapret_binary"),
-  checkAppUpdate: () => invoke<AppUpdateInfo>("check_app_update"),
+  downloadTgProxy: () => invoke<string>("download_tg_proxy_binary"),
+  checkAppUpdate: (force = false) => invoke<AppUpdateInfo>("check_app_update", { force }),
   downloadAndInstallUpdate: (downloadUrl: string, version: string) =>
     invoke<void>("download_and_install_update", { downloadUrl, version }),
   showUpdateNotification: (title: string, body: string) =>

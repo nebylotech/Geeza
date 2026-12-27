@@ -79,6 +79,7 @@ export interface EngineUpdateInfo {
 export interface EngineUpdates {
   zapret: EngineUpdateInfo;
   singBox: EngineUpdateInfo;
+  tgProxy: EngineUpdateInfo;
 }
 
 export interface AppUpdateInfo {
@@ -159,11 +160,29 @@ export interface HostsStatus {
   isAdmin: boolean;
 }
 
+export interface TgProxyOptions {
+  port: number;
+  secret: string;
+  host: string;
+  linkIp: string;
+  cfDomain: string;
+  cfWorkerDomain: string;
+  defaultDomains: boolean;
+  socksEnabled: boolean;
+  socksPort: number;
+  poolSize: number;
+  pinnedUpstream: string;
+  extraArgs: string;
+  autoUpdate: boolean;
+}
+
 export interface TgProxyStatus {
   running: boolean;
   port: number;
   secret: string;
   link: string;
+  installed: boolean;
+  version: string | null;
 }
 
 export interface SystemDnsStatus {

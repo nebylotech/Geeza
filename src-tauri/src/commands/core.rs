@@ -5,7 +5,7 @@ use crate::storage::save_config;
 use crate::tray::TrayLabels;
 use crate::{win_sys, zapret};
 use std::sync::Arc;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 #[tauri::command]
 pub fn get_status(state: State<'_, Arc<AppState>>) -> RuntimeStatus {
     state.snapshot_status()
@@ -195,6 +195,22 @@ pub async fn switch_mode(
 #[tauri::command]
 pub fn relaunch_as_admin(app: AppHandle) -> Result<(), AppMessage> {
     win_sys::relaunch_as_admin()?;
+    app.exit(0);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn exit_app(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), AppMessage> {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.hide();
+    }
+    if state.begin_exit() {
+        state.cleanup_on_exit().await;
+    }
+    win_sys::release_single_instance();
     app.exit(0);
     Ok(())
 }

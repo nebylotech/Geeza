@@ -15,12 +15,14 @@ mod zapret;
 
 use orchestrator::AppState;
 use std::sync::Arc;
-use tauri::{Manager, WindowEvent};
+use tauri::{Emitter, Manager, WindowEvent};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    win_sys::set_app_user_model_id();
     let wait_for_relaunch = std::env::args().any(|arg| arg == "--relaunch");
     if !win_sys::acquire_single_instance(wait_for_relaunch) {
+        win_sys::signal_focus_request();
         win_sys::focus_existing_window();
         return;
     }
@@ -43,24 +45,36 @@ pub fn run() {
                 }
             }
             let _ = tray::build_tray(app);
+            let focus_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    if win_sys::take_focus_request() {
+                        if let Some(win) = focus_handle.get_webview_window("main") {
+                            let _ = win.show();
+                            let _ = win.unminimize();
+                            let _ = win.set_focus();
+                        }
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                }
+            });
             let st = app.state::<Arc<AppState>>().inner().clone();
             let mode = *st.mode.lock().unwrap();
             orchestrator::sync_app_icons(app.handle(), mode);
-            let (enabled, port, secret, last_mode) = {
-                let cfg = st.config.lock().unwrap();
-                (
-                    cfg.tg_proxy_enabled,
-                    cfg.tg_proxy_port,
-                    cfg.tg_proxy_secret.clone(),
-                    cfg.last_mode,
-                )
+            let (enabled, opts, last_mode) = {
+                let mut cfg = st.config.lock().unwrap();
+                let (opts, changed) = tg_proxy::ensure_options(&mut cfg);
+                if changed {
+                    let _ = storage::save_config(&cfg);
+                }
+                (cfg.tg_proxy_enabled, opts, cfg.last_mode)
             };
+            let auto_update = opts.auto_update;
             if enabled {
                 let st_tg = st.clone();
                 let handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
-                    let p = if port == 0 { tg_proxy::DEFAULT_PORT } else { port };
-                    match st_tg.tg_proxy.lock().await.start(p, secret).await {
+                    match st_tg.tg_proxy.lock().await.start(&opts).await {
                         Ok(info) => st_tg.push_log(
                             Some(&handle),
                             "tg-proxy",
@@ -69,6 +83,14 @@ pub fn run() {
                         ),
                         Err(e) => st_tg.push_log(Some(&handle), "tg-proxy", "error", e),
                     }
+                });
+            }
+            if auto_update {
+                let st_upd = st.clone();
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                    engines::auto_update_tg_proxy(handle, st_upd).await;
                 });
             }
             if is_autostart
@@ -84,6 +106,9 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if matches!(event, WindowEvent::Focused(true)) {
+                let _ = window.emit("app-focused", ());
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let state = window.state::<Arc<AppState>>();
                 let minimize = state.config.lock().unwrap().minimize_to_tray;
@@ -98,6 +123,7 @@ pub fn run() {
                     if st.begin_exit() {
                         tauri::async_runtime::spawn(async move {
                             st.cleanup_on_exit().await;
+                            win_sys::release_single_instance();
                             handle.exit(0);
                         });
                     }
@@ -113,6 +139,7 @@ pub fn run() {
             commands::core::update_routing_settings,
             commands::core::switch_mode,
             commands::core::relaunch_as_admin,
+            commands::core::exit_app,
             commands::core::emergency_reset,
             commands::core::kill_external_process,
             commands::core::get_logs,
@@ -138,10 +165,14 @@ pub fn run() {
             commands::vpn::download_sing_box_binary,
             engines::check_engine_updates,
             engines::download_zapret_binary,
+            engines::download_tg_proxy_binary,
             updater::check_app_update,
             updater::download_and_install_update,
             updater::show_update_notification,
             tg_proxy::get_tg_proxy_status,
+            tg_proxy::get_tg_proxy_options,
+            tg_proxy::save_tg_proxy_options,
+            tg_proxy::regenerate_tg_proxy_secret,
             tg_proxy::set_tg_proxy_enabled,
             tg_proxy::open_tg_proxy_link,
             commands::core::get_system_dns_status,
