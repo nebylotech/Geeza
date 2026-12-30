@@ -163,15 +163,22 @@ async fn resolve_target(preset: &str, custom_dns: &str) -> Result<(Vec<String>, 
 }
 
 fn check_doh_supported() -> bool {
-    let out = hidden_command("powershell")
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "if (Get-Command Add-DnsClientDohServerAddress -ErrorAction SilentlyContinue) { 'yes' } else { 'no' }",
-        ])
-        .output();
-    matches!(out, Ok(o) if String::from_utf8_lossy(&o.stdout).trim() == "yes")
+    #[cfg(windows)]
+    {
+        use winreg::enums::HKEY_LOCAL_MACHINE;
+        use winreg::RegKey;
+
+        let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+        let Ok(key) = hklm.open_subkey(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion") else {
+            return false;
+        };
+        let build: String = key.get_value("CurrentBuildNumber").unwrap_or_default();
+        build.trim().parse::<u32>().map(|b| b >= 19041).unwrap_or(false)
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
 }
 
 pub async fn apply_system_dns(preset: &str, custom_dns: &str) -> Result<SystemDnsStatus, AppMessage> {

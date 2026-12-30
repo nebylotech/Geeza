@@ -19,13 +19,26 @@ use tauri::{Emitter, Manager, WindowEvent};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(pos) = args.iter().position(|arg| arg == "--update-watchdog") {
+        if args.len() >= pos + 4 {
+            let old_pid = args[pos + 3].parse().unwrap_or(0);
+            win_sys::run_update_watchdog(&args[pos + 1], &args[pos + 2], old_pid);
+        }
+        return;
+    }
+
     win_sys::set_app_user_model_id();
-    let wait_for_relaunch = std::env::args().any(|arg| arg == "--relaunch");
+    let wait_for_relaunch = args.iter().any(|arg| arg == "--relaunch");
+    let is_autostart = args.iter().any(|arg| arg == "--autostart");
     if !win_sys::acquire_single_instance(wait_for_relaunch) {
         win_sys::signal_focus_request();
         win_sys::focus_existing_window();
         return;
     }
+    // Drop any stale focus signal left over from a previous session so that
+    // an autostarted instance stays in the tray instead of popping up.
+    let _ = win_sys::take_focus_request();
 
     std::panic::set_hook(Box::new(|info| {
         let path = storage::app_data_dir().join("crash.log");
@@ -37,11 +50,11 @@ pub fn run() {
 
     tauri::Builder::default()
         .manage(app_state)
-        .setup(|app| {
-            let is_autostart = std::env::args().any(|arg| arg == "--autostart");
-            if is_autostart {
+        .setup(move |app| {
+            if !is_autostart {
                 if let Some(win) = app.get_webview_window("main") {
-                    let _ = win.hide();
+                    let _ = win.show();
+                    let _ = win.set_focus();
                 }
             }
             let _ = tray::build_tray(app);
@@ -59,6 +72,9 @@ pub fn run() {
                 }
             });
             let st = app.state::<Arc<AppState>>().inner().clone();
+            if st.config.lock().unwrap().app_autostart {
+                let _ = win_sys::ensure_app_autostart();
+            }
             let mode = *st.mode.lock().unwrap();
             orchestrator::sync_app_icons(app.handle(), mode);
             let (enabled, opts, last_mode) = {
@@ -93,15 +109,14 @@ pub fn run() {
                     engines::auto_update_tg_proxy(handle, st_upd).await;
                 });
             }
-            if is_autostart
-                && mode == models::AppMode::Off
-                && matches!(last_mode, Some(models::AppMode::Zapret) | Some(models::AppMode::Vpn))
-            {
-                let st_mode = st.clone();
-                let handle = app.handle().clone();
-                tauri::async_runtime::spawn(async move {
-                    let _ = st_mode.switch_mode(&handle, models::AppMode::Zapret).await;
-                });
+            if is_autostart && mode == models::AppMode::Off {
+                if let Some(restore_mode) = last_mode {
+                    let st_mode = st.clone();
+                    let handle = app.handle().clone();
+                    tauri::async_runtime::spawn(async move {
+                        let _ = st_mode.switch_mode(&handle, restore_mode).await;
+                    });
+                }
             }
             Ok(())
         })

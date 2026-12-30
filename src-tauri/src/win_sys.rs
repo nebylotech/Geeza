@@ -244,6 +244,49 @@ pub fn relaunch_as_admin() -> Result<(), AppMessage> {
     Ok(())
 }
 
+#[cfg(windows)]
+pub fn run_update_watchdog(installer: &str, target_exe: &str, old_pid: u32) {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+
+    unsafe {
+        let proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, old_pid);
+        if !proc.is_null() {
+            let _ = WaitForSingleObject(proc, 20_000);
+            CloseHandle(proc);
+        }
+    }
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let _ = hidden_command(installer).arg("/S").status();
+    let _ = std::fs::remove_file(installer);
+    let _ = hidden_command(target_exe).spawn();
+}
+
+#[cfg(not(windows))]
+pub fn run_update_watchdog(_installer: &str, _target_exe: &str, _old_pid: u32) {}
+
+#[cfg(windows)]
+pub fn spawn_update_watchdog(
+    installer: &str,
+    target_exe: &str,
+    old_pid: u32,
+) -> Result<(), AppMessage> {
+    let current_exe = std::env::current_exe()
+        .map_err(|e| AppMessage::new("err.updateInstallFailed").detail(e.to_string()))?;
+    hidden_command(&current_exe.to_string_lossy())
+        .args(["--update-watchdog", installer, target_exe, &old_pid.to_string()])
+        .spawn()
+        .map_err(|e| AppMessage::new("err.updateInstallFailed").detail(e.to_string()))?;
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn spawn_update_watchdog(_installer: &str, _target_exe: &str, _old_pid: u32) -> Result<(), AppMessage> {
+    Err(AppMessage::new("err.windowsOnly"))
+}
+
 #[cfg(not(windows))]
 pub fn relaunch_as_admin() -> Result<(), AppMessage> {
     Err(AppMessage::new("err.windowsOnly"))
@@ -360,18 +403,18 @@ pub fn write_installed_zapret_strategy(_strategy_stem: &str) -> Result<(), AppMe
 }
 
 #[cfg(windows)]
-fn snapshot_running_process_names() -> Vec<String> {
+fn snapshot_processes() -> Vec<(String, u32, u32)> {
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
         TH32CS_SNAPPROCESS,
     };
 
-    let mut names = Vec::new();
+    let mut processes = Vec::new();
     unsafe {
         let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if snap == INVALID_HANDLE_VALUE || snap.is_null() {
-            return names;
+            return processes;
         }
         let mut entry: PROCESSENTRY32W = std::mem::zeroed();
         entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
@@ -384,7 +427,7 @@ fn snapshot_running_process_names() -> Vec<String> {
                     .unwrap_or(entry.szExeFile.len());
                 let proc_name = String::from_utf16_lossy(&entry.szExeFile[..len]);
                 if !proc_name.is_empty() {
-                    names.push(proc_name);
+                    processes.push((proc_name, entry.th32ProcessID, entry.th32ParentProcessID));
                 }
                 if Process32NextW(snap, &mut entry) == 0 {
                     break;
@@ -393,12 +436,19 @@ fn snapshot_running_process_names() -> Vec<String> {
         }
         CloseHandle(snap);
     }
-    names
+    processes
 }
 
 #[cfg(not(windows))]
-fn snapshot_running_process_names() -> Vec<String> {
+fn snapshot_processes() -> Vec<(String, u32, u32)> {
     Vec::new()
+}
+
+fn snapshot_running_process_names() -> Vec<String> {
+    snapshot_processes()
+        .into_iter()
+        .map(|(name, _, _)| name)
+        .collect()
 }
 
 fn filter_process_names(all_procs: &[String], targets: &[&str]) -> Vec<String> {
@@ -423,7 +473,67 @@ pub fn list_matching_processes(names: &[&str]) -> Vec<String> {
 }
 
 pub fn kill_process_by_name(image_name: &str) -> (i32, String) {
-    run_capture("taskkill.exe", &["/IM", image_name, "/F", "/T"])
+    #[cfg(windows)]
+    {
+        use std::collections::HashSet;
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, TerminateProcess, PROCESS_TERMINATE,
+        };
+
+        let procs = snapshot_processes();
+        let roots: Vec<u32> = procs
+            .iter()
+            .filter(|(name, _, _)| name.eq_ignore_ascii_case(image_name))
+            .map(|(_, pid, _)| *pid)
+            .collect();
+        if roots.is_empty() {
+            return (0, String::new());
+        }
+
+        let mut levels: Vec<Vec<u32>> = vec![roots];
+        let mut seen: HashSet<u32> = levels[0].iter().copied().collect();
+        loop {
+            let last = levels.last().unwrap();
+            let mut children = Vec::new();
+            for &parent in last {
+                for (_, pid, ppid) in &procs {
+                    if *ppid == parent && seen.insert(*pid) {
+                        children.push(*pid);
+                    }
+                }
+            }
+            if children.is_empty() {
+                break;
+            }
+            levels.push(children);
+        }
+
+        let mut killed = 0usize;
+        let mut failed = 0usize;
+        for pid in levels.into_iter().rev().flatten() {
+            unsafe {
+                let handle = OpenProcess(PROCESS_TERMINATE, 0, pid);
+                if handle.is_null() {
+                    continue;
+                }
+                let ok = TerminateProcess(handle, 1);
+                CloseHandle(handle);
+                if ok != 0 {
+                    killed += 1;
+                } else {
+                    failed += 1;
+                }
+            }
+        }
+        let code = if failed == 0 && killed > 0 { 0 } else { -1 };
+        (code, format!("terminated {killed}, failed {failed}"))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = image_name;
+        (-1, String::new())
+    }
 }
 
 static TCP_TIMESTAMPS_CHECKED: std::sync::atomic::AtomicBool =
@@ -910,6 +1020,35 @@ pub fn set_app_autostart(enabled: bool) -> Result<(), AppMessage> {
     } else {
         let _ = key.delete_value("GEEZA");
     }
+    Ok(())
+}
+
+#[cfg(windows)]
+pub fn ensure_app_autostart() -> Result<(), AppMessage> {
+    use winreg::enums::{HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE};
+    use winreg::RegKey;
+
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let key = hkcu
+        .open_subkey_with_flags(
+            r"Software\Microsoft\Windows\CurrentVersion\Run",
+            KEY_QUERY_VALUE | KEY_SET_VALUE,
+        )
+        .map_err(|e| AppMessage::new("err.autostartUpdate").detail(e.to_string()))?;
+
+    let existing: Option<String> = key.get_value("GEEZA").ok();
+    if let Some(value) = existing {
+        let path = value.trim().trim_matches('"');
+        if std::path::Path::new(path).is_file() {
+            return Ok(());
+        }
+    }
+
+    set_app_autostart(true)
+}
+
+#[cfg(not(windows))]
+pub fn ensure_app_autostart() -> Result<(), AppMessage> {
     Ok(())
 }
 

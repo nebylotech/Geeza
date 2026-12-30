@@ -206,7 +206,9 @@ fn ensure_toast_aumid(aumid: &str) -> Option<std::path::PathBuf> {
 pub fn show_update_notification(title: String, body: String) -> Result<(), AppMessage> {
     #[cfg(windows)]
     {
-        use base64::Engine;
+        use windows::core::HSTRING;
+        use windows::Data::Xml::Dom::XmlDocument;
+        use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
 
         const AUMID: &str = "com.geeza.client";
         let icon_path = ensure_toast_aumid(AUMID);
@@ -218,46 +220,32 @@ pub fn show_update_notification(title: String, body: String) -> Result<(), AppMe
                 .replace('"', "&quot;")
                 .replace('\'', "&apos;")
         };
-        let ps_escape = |s: &str| s.replace('\'', "''");
 
-        let title_esc = ps_escape(&xml_escape(&title));
-        let body_esc = ps_escape(&xml_escape(&body));
         let logo_xml = icon_path
             .map(|p| {
                 let uri = format!("file:///{}", p.to_string_lossy().replace('\\', "/"));
                 format!(
                     "<image placement=\"appLogoOverride\" hint-crop=\"circle\" src=\"{}\"/>",
-                    ps_escape(&xml_escape(&uri))
+                    xml_escape(&uri)
                 )
             })
             .unwrap_or_default();
-        let script = format!(
-            "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null; \
-             [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null; \
-             $xml = New-Object Windows.Data.Xml.Dom.XmlDocument; \
-             $xml.LoadXml('<toast><visual><binding template=\"ToastGeneric\">{logo_xml}<text>{title_esc}</text><text>{body_esc}</text></binding></visual></toast>'); \
-             $toast = [Windows.UI.Notifications.ToastNotification]::new($xml); \
-             [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{AUMID}').Show($toast)"
+        let xml = format!(
+            "<toast><visual><binding template=\"ToastGeneric\">{logo_xml}<text>{}</text><text>{}</text></binding></visual></toast>",
+            xml_escape(&title),
+            xml_escape(&body)
         );
 
-        let utf16_bytes: Vec<u8> = script
-            .encode_utf16()
-            .flat_map(|u| u.to_le_bytes())
-            .collect();
-        let encoded = base64::engine::general_purpose::STANDARD.encode(&utf16_bytes);
-
-        let _ = crate::win_sys::hidden_command("powershell.exe")
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-WindowStyle",
-                "Hidden",
-                "-EncodedCommand",
-                &encoded,
-            ])
-            .spawn();
+        let show = || -> windows::core::Result<()> {
+            let doc = XmlDocument::new()?;
+            doc.LoadXml(&HSTRING::from(&xml))?;
+            let toast = ToastNotification::CreateToastNotification(&doc)?;
+            let notifier = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(AUMID))?;
+            notifier.Show(&toast)
+        };
+        if let Err(e) = show() {
+            return Err(AppMessage::new("err.notificationFailed").detail(e.to_string()));
+        }
     }
     #[cfg(not(windows))]
     {
@@ -485,32 +473,14 @@ pub async fn download_and_install_update(
             .map_err(|e| AppMessage::new("err.currentExeFailed").detail(e.to_string()))?;
         let pid = std::process::id();
 
-        let installer_esc = temp_installer.to_string_lossy().replace('\'', "''");
-        let exe_esc = current_exe.to_string_lossy().replace('\'', "''");
-
-        let ps_script = format!(
-            "$pidToWait = {pid}; \
-             for ($i = 0; $i -lt 50; $i++) {{ if (-not (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue)) {{ break }}; Start-Sleep -Milliseconds 300 }}; \
-             Start-Process -FilePath '{installer_esc}' -ArgumentList '/S' -Wait; \
-             if (Test-Path '{exe_esc}') {{ Start-Process -FilePath '{exe_esc}' }}; \
-             Remove-Item -Path '{installer_esc}' -Force -ErrorAction SilentlyContinue"
-        );
+        crate::win_sys::spawn_update_watchdog(
+            &temp_installer.to_string_lossy(),
+            &current_exe.to_string_lossy(),
+            pid,
+        )?;
 
         state.cleanup_on_exit().await;
         crate::win_sys::release_single_instance();
-
-        crate::win_sys::hidden_command("powershell.exe")
-            .args([
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-WindowStyle",
-                "Hidden",
-                "-Command",
-                &ps_script,
-            ])
-            .spawn()
-            .map_err(|e| AppMessage::new("err.updateInstallFailed").detail(e.to_string()))?;
 
         app.exit(0);
     }

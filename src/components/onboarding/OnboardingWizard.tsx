@@ -375,10 +375,10 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
                       }`}
                     >
                       <h2 className="text-[26px] leading-tight font-semibold tracking-[-0.025em] text-white text-center">
-                        Выбери язык
+                        {t.onboardingChooseLanguageRu}
                       </h2>
                       <p className="mt-1.5 text-[15px] font-medium text-white/45 text-center">
-                        Choose language
+                        {t.onboardingChooseLanguageEn}
                       </p>
 
                       <div className="mt-7 grid grid-cols-2 gap-3 w-full max-w-[300px] mx-auto">
