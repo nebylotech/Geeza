@@ -41,10 +41,6 @@ impl VpnController {
         self.secret == other.secret
     }
 
-    pub async fn check_outbound(&self) -> bool {
-        self.probe_delay("proxy").await.is_some()
-    }
-
     pub async fn probe_delay(&self, tag: &str) -> Option<u64> {
 
         for url in [
