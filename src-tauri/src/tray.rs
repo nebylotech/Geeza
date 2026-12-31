@@ -5,6 +5,14 @@ use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+const TRAY_ICON_PNG: &[u8] = include_bytes!("../icons/tray-off.png");
+static TRAY_READY: AtomicBool = AtomicBool::new(false);
+
+pub fn is_ready() -> bool {
+    TRAY_READY.load(Ordering::SeqCst)
+}
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -112,10 +120,15 @@ pub fn build_tray(app: &tauri::App) -> tauri::Result<()> {
             }
         });
 
-    if let Some(icon) = app.default_window_icon() {
-        builder = builder.icon(icon.clone());
+    let icon = app
+        .default_window_icon()
+        .cloned()
+        .or_else(|| tauri::image::Image::from_bytes(TRAY_ICON_PNG).ok());
+    if let Some(icon) = icon {
+        builder = builder.icon(icon);
     }
     builder.build(app)?;
+    TRAY_READY.store(true, Ordering::SeqCst);
     Ok(())
 }
 

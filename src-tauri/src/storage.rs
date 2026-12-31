@@ -230,6 +230,20 @@ pub fn load_config() -> AppConfig {
                     needs_save = true;
                 }
 
+                if !cfg.tg_proxy_defaults_migrated {
+                    cfg.tg_proxy_defaults_migrated = true;
+                    let o = &cfg.tg_proxy_options;
+                    if !o.default_domains
+                        && o.cf_domain.is_empty()
+                        && o.cf_worker_domain.is_empty()
+                        && o.pinned_upstream.is_empty()
+                        && o.extra_args.is_empty()
+                    {
+                        cfg.tg_proxy_options.default_domains = true;
+                    }
+                    needs_save = true;
+                }
+
                 for p in &mut cfg.vpn_profiles {
                     p.latency_ms = None;
                 }

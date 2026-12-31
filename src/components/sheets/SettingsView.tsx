@@ -302,7 +302,7 @@ export const SettingsView: React.FC<{
                   <div className="text-[13.5px] font-semibold text-white/95 truncate">
                     {appUpdate?.updateAvailable && appUpdate.latestVersion
                       ? t.updateAvailableTitle.replace("{version}", `v${appUpdate.latestVersion}`)
-                      : `${t.updateCurrentVersion}: v${appUpdate?.currentVersion ?? "0.2.3-alpha"}`}
+                      : `${t.updateCurrentVersion}: v${appUpdate?.currentVersion ?? "0.2.4-alpha"}`}
                   </div>
                   <div className="text-[11.5px] text-white/45 truncate">
                     {updateError
@@ -385,7 +385,7 @@ export const SettingsView: React.FC<{
         </div>
 
         <div className="flex items-center justify-center px-1 pb-2 text-[12px] text-white/30">
-          <span className="font-mono">GEEZA v0.2.3-alpha</span>
+          <span className="font-mono">GEEZA v0.2.4-alpha</span>
         </div>
       </div>
     </FullPageFrame>

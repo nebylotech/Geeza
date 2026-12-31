@@ -57,7 +57,12 @@ pub fn run() {
                     let _ = win.set_focus();
                 }
             }
-            let _ = tray::build_tray(app);
+            if let Err(e) = tray::build_tray(app) {
+                storage::append_log_line("tray", "error", &e.to_string());
+                if let Some(win) = app.get_webview_window("main") {
+                    let _ = win.show();
+                }
+            }
             let focus_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 loop {
@@ -126,7 +131,7 @@ pub fn run() {
             }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let state = window.state::<Arc<AppState>>();
-                let minimize = state.config.lock().unwrap().minimize_to_tray;
+                let minimize = tray::is_ready() && state.config.lock().unwrap().minimize_to_tray;
                 if minimize {
                     api.prevent_close();
                     let _ = window.hide();

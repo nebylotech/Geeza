@@ -453,11 +453,9 @@ pub async fn set_tg_proxy_enabled(
 ) -> Result<TgProxyStatus, AppMessage> {
     let opts = {
         let mut cfg = state.config.lock().unwrap();
-        let (opts, changed) = ensure_options(&mut cfg);
+        let (opts, _changed) = ensure_options(&mut cfg);
         cfg.tg_proxy_enabled = enabled;
-        if changed {
-            let _ = save_config(&cfg);
-        }
+        save_config(&cfg)?;
         opts
     };
 

@@ -116,7 +116,7 @@ impl Default for TgProxyOptions {
             link_ip: "127.0.0.1".to_string(),
             cf_domain: String::new(),
             cf_worker_domain: String::new(),
-            default_domains: false,
+            default_domains: true,
             socks_enabled: false,
             socks_port: 1080,
             pool_size: 4,
@@ -160,6 +160,8 @@ pub struct AppConfig {
     pub app_autostart: bool,
     #[serde(default)]
     pub last_mode: Option<AppMode>,
+    #[serde(default)]
+    pub tg_proxy_defaults_migrated: bool,
 }
 
 fn default_tg_proxy_port() -> u16 {
@@ -193,6 +195,7 @@ impl Default for AppConfig {
             system_dns_enabled: false,
             app_autostart: false,
             last_mode: None,
+            tg_proxy_defaults_migrated: false,
         }
     }
 }
